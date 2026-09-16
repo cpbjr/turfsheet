@@ -8,17 +8,19 @@
  * Run BEFORE the lockdown migration to capture a baseline (everything OPEN), and again
  * AFTER to confirm every table is LOCKED.
  *
- *   node scripts/verify-anon-lockdown.mjs                     # uses turfsheet-app/.env.local
- *   node scripts/verify-anon-lockdown.mjs --token <pinToken>  # also exercises the RPC
+ *   env -u SUPABASE_URL -u SUPABASE_ANON_KEY node scripts/verify-anon-lockdown.mjs
+ *   env -u SUPABASE_URL -u SUPABASE_ANON_KEY node scripts/verify-anon-lockdown.mjs --token <pinToken>
  *
- * Against production, lift the key from the deployed bundle instead:
- *   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/verify-anon-lockdown.mjs
+ * Always loads turfsheet-app/.env.local. Inherited shell SUPABASE_URL is ignored
+ * because Hermes points that at Command Center. Refuses cfwaefobqjouyglocuyh.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const FORBIDDEN_REF = 'cfwaefobqjouyglocuyh';
+const REQUIRED_REF = 'klyzdnocgrvassppripi';
 
 const TABLES = [
   'banbury_pin_sets', 'calendar_events', 'chemical_products', 'course_features',
@@ -31,18 +33,22 @@ const TABLES = [
 ];
 
 function loadEnv() {
-  let url = process.env.SUPABASE_URL;
-  let key = process.env.SUPABASE_ANON_KEY;
-  if (!url || !key) {
-    const envPath = resolve(HERE, '..', 'turfsheet-app', '.env.local');
-    for (const line of readFileSync(envPath, 'utf8').split('\n')) {
-      const [k, ...rest] = line.split('=');
-      const v = rest.join('=').trim();
-      if (k.trim() === 'VITE_SUPABASE_URL') url ||= v;
-      if (k.trim() === 'VITE_SUPABASE_ANON_KEY') key ||= v;
-    }
+  const envPath = resolve(HERE, '..', 'turfsheet-app', '.env.local');
+  let url;
+  let key;
+  for (const line of readFileSync(envPath, 'utf8').split('\n')) {
+    const [k, ...rest] = line.split('=');
+    const v = rest.join('=').trim();
+    if (k.trim() === 'VITE_SUPABASE_URL') url = v;
+    if (k.trim() === 'VITE_SUPABASE_ANON_KEY') key = v;
   }
-  if (!url || !key) throw new Error('Missing Supabase URL / anon key');
+  if (!url || !key) throw new Error('Missing VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY in turfsheet-app/.env.local');
+  if (url.includes(FORBIDDEN_REF)) {
+    throw new Error('Refusing Command Center project. Use TurfSheet klyzdnocgrvassppripi.');
+  }
+  if (!url.includes(REQUIRED_REF)) {
+    throw new Error('Refusing non-TurfSheet project. Expected klyzdnocgrvassppripi.');
+  }
   return { url: url.replace(/\/$/, ''), key };
 }
 
