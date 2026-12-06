@@ -32,7 +32,7 @@ Database setup for TurfSheet has been configured and migration files have been c
   ```typescript
   'white-pine-projects': {
     url: 'https://klyzdnocgrvassppripi.supabase.co/rest/v1',
-    apiKey: '<REDACTED_SERVICE_ROLE_KEY>',
+    apiKey: '<REDACTED-SERVICE-KEY>',
     schema: 'white_pine_projects'
   }
   ```

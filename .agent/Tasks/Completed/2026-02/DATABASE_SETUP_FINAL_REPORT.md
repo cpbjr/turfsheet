@@ -43,7 +43,7 @@ Added to SUPABASE_CONFIGS:
 ```typescript
 'white-pine-projects': {
   url: 'https://klyzdnocgrvassppripi.supabase.co/rest/v1',
-  apiKey: '<REDACTED_SERVICE_ROLE_KEY>',
+  apiKey: '<REDACTED-SERVICE-KEY>',
   schema: 'white_pine_projects'
 }
 ```
@@ -281,7 +281,7 @@ supabase db push
 ### Option 3: Using curl (Manual)
 ```bash
 # Set your API key
-API_KEY="<REDACTED_SERVICE_ROLE_KEY>"
+API_KEY="<REDACTED-SERVICE-KEY>"
 
 # Execute create table function via RPC
 curl -X POST "https://klyzdnocgrvassppripi.supabase.co/rest/v1/rpc/execute_sql" \
