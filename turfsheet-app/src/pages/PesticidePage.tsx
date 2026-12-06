@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, Plus, Printer, Download, ClipboardList, Package, Calculator, Edit2, Trash2 } from 'lucide-react';
+import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2 } from 'lucide-react';
 import Modal from '../components/ui/Modal';
 import PesticideForm from '../components/pesticide/PesticideForm';
 import PesticideEventRow from '../components/pesticide/PesticideEventRow';
@@ -10,6 +10,8 @@ import { sameId } from '../lib/utils';
 import { formatMethod } from '../lib/pesticideOptions';
 import {
     buildPesticideLogPrintHtml,
+    downloadPesticideArchive,
+    downloadPesticideLogCsv,
     downloadPesticideLogPdf,
 } from '../lib/pesticideLogExport';
 import {
@@ -294,6 +296,48 @@ export default function PesticidePage() {
         }
     };
 
+    const handleExportCsv = () => {
+        if (!assertExportReady('download')) return;
+        try {
+            downloadPesticideLogCsv(filteredApplications, staffMembers, {
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+                course: courseSettings,
+            });
+            const lines = flattenEventsToLogLines(filteredApplications).length;
+            setStatusMessage(
+                `Exported CSV (${filteredApplications.length} application${filteredApplications.length !== 1 ? 's' : ''}, ${lines} product line${lines !== 1 ? 's' : ''}).`
+            );
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : 'Unknown error';
+            setStatusMessage(`CSV export failed: ${msg}`);
+        }
+    };
+
+    const handleExportArchive = () => {
+        if (!assertExportReady('download')) return;
+        try {
+            downloadPesticideArchive(filteredApplications, staffMembers, {
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+                course: courseSettings,
+                // Record exactly what narrowed the export so the archive explains itself.
+                filter: {
+                    date_from: dateFrom || null,
+                    date_to: dateTo || null,
+                    search: searchQuery.trim() || null,
+                },
+            });
+            const lines = flattenEventsToLogLines(filteredApplications).length;
+            setStatusMessage(
+                `Exported archive (${filteredApplications.length} application${filteredApplications.length !== 1 ? 's' : ''}, ${lines} product line${lines !== 1 ? 's' : ''}).`
+            );
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : 'Unknown error';
+            setStatusMessage(`Archive export failed: ${msg}`);
+        }
+    };
+
     const inputClasses =
         'bg-panel-white border border-border-color px-4 py-2 text-sm focus:border-turf-green outline-none transition-colors font-sans';
     const detailLabelClasses =
@@ -342,6 +386,22 @@ export default function PesticidePage() {
                         >
                             <Download className="w-4 h-4" />
                             Download PDF
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleExportCsv}
+                            className="bg-panel-white border border-border-color text-text-primary px-6 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.7rem] uppercase tracking-[0.15em]"
+                        >
+                            <FileSpreadsheet className="w-4 h-4" />
+                            Export CSV
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleExportArchive}
+                            className="bg-panel-white border border-border-color text-text-primary px-6 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.7rem] uppercase tracking-[0.15em]"
+                        >
+                            <Archive className="w-4 h-4" />
+                            Export archive
                         </button>
                         <button
                             type="button"

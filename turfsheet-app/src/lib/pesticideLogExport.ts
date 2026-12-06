@@ -2,6 +2,12 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatMethod } from './pesticideOptions';
 import { flattenEventsToLogLines, resolveMethod } from './pesticideApplication';
+import {
+    archiveToJson,
+    buildArchive,
+    buildLogCsv,
+    buildRawLogRow,
+} from './pesticideExportData';
 import { sameId } from './utils';
 import type {
     CourseSettings,
@@ -78,6 +84,11 @@ function staffName(staffMembers: Staff[], id?: string | number): string {
     return staffMembers.find((s) => sameId(s.id, id))?.name || '--';
 }
 
+/** Raw exports use an empty cell, not the print "--" fill, for an unknown id. */
+function rawStaffName(staffMembers: Staff[], id?: string | number): string {
+    return staffMembers.find((s) => sameId(s.id, id))?.name ?? '';
+}
+
 /**
  * IDAPA 02.03.03.101.01(o) requires the name of the grower or operator contacted
  * and the date and time of that contact. Records written before those fields
@@ -146,22 +157,26 @@ export function escapeHtml(value: unknown): string {
         .replace(/"/g, '&quot;');
 }
 
-export function buildPesticideLogFilename(dateFrom?: string, dateTo?: string): string {
+export function buildPesticideLogFilename(
+    dateFrom?: string,
+    dateTo?: string,
+    ext = 'pdf'
+): string {
     const iso = (s: string) => s.replace(/[^\d-]/g, '');
     if (dateFrom && dateTo) {
-        return `Banbury-Pesticide-Log_${iso(dateFrom)}_to_${iso(dateTo)}.pdf`;
+        return `Banbury-Pesticide-Log_${iso(dateFrom)}_to_${iso(dateTo)}.${ext}`;
     }
     if (dateFrom) {
-        return `Banbury-Pesticide-Log_from_${iso(dateFrom)}.pdf`;
+        return `Banbury-Pesticide-Log_from_${iso(dateFrom)}.${ext}`;
     }
     if (dateTo) {
-        return `Banbury-Pesticide-Log_to_${iso(dateTo)}.pdf`;
+        return `Banbury-Pesticide-Log_to_${iso(dateTo)}.${ext}`;
     }
     const today = new Date();
     const y = today.getFullYear();
     const m = String(today.getMonth() + 1).padStart(2, '0');
     const d = String(today.getDate()).padStart(2, '0');
-    return `Banbury-Pesticide-Log_${y}-${m}-${d}.pdf`;
+    return `Banbury-Pesticide-Log_${y}-${m}-${d}.${ext}`;
 }
 
 export function subtitleForLog(
@@ -361,4 +376,93 @@ export function downloadPesticideLogPdf(
     });
 
     doc.save(buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo));
+}
+
+export interface PesticideExportOptions {
+    dateFrom?: string;
+    dateTo?: string;
+    course?: CourseSettings | null;
+    /** What the user had applied in the UI, recorded verbatim in the archive. */
+    filter?: Record<string, unknown>;
+}
+
+/** Blob + temporary anchor. No network, no dependency, works in every target browser. */
+function downloadTextFile(text: string, mimeType: string, filename: string): void {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    // Revoke on the next tick so Safari has started the download.
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function rawExportContext(staffMembers: Staff[]) {
+    return {
+        staffName: (id?: string | number) => rawStaffName(staffMembers, id),
+        resolveMethod,
+        formatWpsContact,
+    };
+}
+
+/**
+ * Raw-data CSV of the currently filtered log: ISO dates, empty cells for
+ * blanks, bare numbers, one row per product line plus one for a childless
+ * event. Throws before downloading if any row is not exactly as wide as the
+ * header, so a partial compliance file can never be saved.
+ */
+export function downloadPesticideLogCsv(
+    events: PesticideApplicationWithProducts[],
+    staffMembers: Staff[],
+    opts?: { dateFrom?: string; dateTo?: string; course?: CourseSettings | null }
+): void {
+    const logLines = flattenForExport(events);
+    const ctx = rawExportContext(staffMembers);
+
+    logLines.forEach((line, index) => {
+        const cells = buildRawLogRow(line, ctx);
+        if (cells.length !== PESTICIDE_LOG_COLUMNS.length) {
+            throw new Error(
+                `CSV row ${index + 1} has ${cells.length} cells but the header has ` +
+                    `${PESTICIDE_LOG_COLUMNS.length}. Export aborted.`
+            );
+        }
+    });
+
+    const csv = buildLogCsv(PESTICIDE_LOG_COLUMNS, logLines, ctx);
+    downloadTextFile(
+        csv,
+        'text/csv;charset=utf-8',
+        buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo, 'csv')
+    );
+}
+
+/**
+ * Lossless JSON archive: the exact event rows with nested product lines, ids
+ * and timestamps untouched, plus course settings and the applied filter.
+ */
+export function downloadPesticideArchive(
+    events: PesticideApplicationWithProducts[],
+    staffMembers: Staff[],
+    opts?: PesticideExportOptions
+): void {
+    const archive = buildArchive({
+        events,
+        course: opts?.course ?? null,
+        staff: staffMembers,
+        exportedAt: new Date().toISOString(),
+        filter: opts?.filter ?? {
+            date_from: opts?.dateFrom ?? null,
+            date_to: opts?.dateTo ?? null,
+        },
+    });
+    downloadTextFile(
+        archiveToJson(archive),
+        'application/json',
+        buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo, 'json')
+    );
 }
