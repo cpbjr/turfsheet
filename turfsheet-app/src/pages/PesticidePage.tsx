@@ -13,7 +13,9 @@ import {
     downloadPesticideArchive,
     downloadPesticideLogCsv,
     downloadPesticideLogPdf,
+    formatCourseLocation,
 } from '../lib/pesticideLogExport';
+import { buildReiNoticeHtml } from '../lib/reiNoticePrint';
 import {
     deletePesticideApplication,
     fetchCourseSettings,
@@ -292,6 +294,83 @@ export default function PesticidePage() {
         printWindow.document.close();
     };
 
+    /** Staff name only when it is real; the sign leaves a blank line otherwise. */
+    const staffNameOrEmpty = (id?: string | number) =>
+        staffMembers.find((s) => sameId(s.id, id))?.name ?? '';
+
+    /**
+     * "Dec 5, 2026 at 08:00" from the recorded date and time. A missing time is
+     * omitted entirely: the sign never converts a missing spray time into one.
+     */
+    const formatSprayedLabel = (event: PesticideApplicationWithProducts) => {
+        const rawDate = (event.application_date ?? '').trim();
+        const date = new Date(`${rawDate}T00:00:00`);
+        const dateLabel = Number.isNaN(date.getTime())
+            ? rawDate
+            : date.toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+              });
+        const time = (event.application_time ?? '').trim();
+        return time ? `${dateLabel} at ${time}` : dateLabel;
+    };
+
+    /**
+     * One-page notice for the sprayed area. Refuses to print when there is no
+     * real REI and when the restriction has already cleared, so a stale sign
+     * can never be posted.
+     */
+    const handlePrintReiNotice = (event: PesticideApplicationWithProducts) => {
+        setStatusMessage(null);
+
+        const clock = reiClearAt(event);
+        if (!clock) {
+            setStatusMessage('No REI recorded for this mix, so there is nothing to post.');
+            return;
+        }
+        if (!reiStatus(clock, Date.now()).restricted) {
+            setStatusMessage(
+                `This area is already open (cleared ${clock.clearLabel}). No notice printed.`
+            );
+            return;
+        }
+
+        const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+            setStatusMessage(
+                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+            );
+            return;
+        }
+
+        printWindow.document.write(
+            buildReiNoticeHtml({
+                courseName: courseSettings?.course_name ?? '',
+                courseLocation: formatCourseLocation(courseSettings),
+                area: event.area_applied ?? '',
+                sprayedLabel: formatSprayedLabel(event),
+                clearLabel: clock.clearLabel,
+                hours: clock.hours,
+                timeEstimated: clock.timeEstimated,
+                products: [...(event.products ?? [])]
+                    .sort((a, b) => (a.line_number ?? 0) - (b.line_number ?? 0))
+                    .map((product) => ({
+                        name: product.product_name,
+                        epaReg: product.epa_registration_number,
+                        reiHours: product.rei_hours,
+                    })),
+                appliedBy: staffNameOrEmpty(event.operator_id),
+                printedLabel: new Date().toLocaleString('en-US', {
+                    timeZone: 'America/Boise',
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                }),
+            })
+        );
+        printWindow.document.close();
+    };
+
     const handleDownloadPdf = () => {
         if (!assertExportReady('download')) return;
         try {
@@ -465,11 +544,11 @@ export default function PesticidePage() {
                             </div>
                             <ul className="divide-y divide-amber-200">
                                 {restrictedNow.map(({ event, clock }) => (
-                                    <li key={event.id}>
+                                    <li key={event.id} className="flex items-stretch">
                                         <button
                                             type="button"
                                             onClick={() => handleViewApplication(event)}
-                                            className="w-full text-left px-4 py-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 hover:bg-amber-100 transition-colors"
+                                            className="flex-1 text-left px-4 py-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 hover:bg-amber-100 transition-colors"
                                         >
                                             <span className="font-heading font-black text-sm text-amber-900">
                                                 {event.area_applied || 'Area not recorded'}
@@ -488,6 +567,15 @@ export default function PesticidePage() {
                                                     (spray time not recorded, estimated)
                                                 </span>
                                             )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handlePrintReiNotice(event)}
+                                            className="shrink-0 border-l border-amber-200 px-3 py-3 flex items-center gap-2 font-heading font-black text-[0.6rem] uppercase tracking-[0.15em] text-amber-900 hover:bg-amber-100 transition-colors"
+                                            aria-label={`Print REI notice for ${event.area_applied || 'this area'}`}
+                                        >
+                                            <Printer className="w-3.5 h-3.5" />
+                                            Print notice
                                         </button>
                                     </li>
                                 ))}
@@ -819,6 +907,18 @@ export default function PesticidePage() {
                                             <p className="text-xs text-text-secondary italic">
                                                 (spray time not recorded, estimated)
                                             </p>
+                                        )}
+                                        {selectedClock && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handlePrintReiNotice(selectedApplication)
+                                                }
+                                                className="mt-3 bg-panel-white border border-border-color text-text-primary px-3 py-2 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.6rem] uppercase tracking-[0.15em]"
+                                            >
+                                                <Printer className="w-3.5 h-3.5" />
+                                                Print REI notice
+                                            </button>
                                         )}
                                     </>
                                 )}
