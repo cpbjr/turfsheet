@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2 } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2, AlertTriangle } from 'lucide-react';
 import Modal from '../components/ui/Modal';
 import PesticideForm from '../components/pesticide/PesticideForm';
 import PesticideEventRow from '../components/pesticide/PesticideEventRow';
@@ -27,6 +27,12 @@ import {
     maxReiHours,
     resolveMethod,
 } from '../lib/pesticideApplication';
+import {
+    formatTimeLeft,
+    reiClearAt,
+    reiStatus,
+    restrictedAreas,
+} from '../lib/reiClock';
 import type {
     CalculatorRecordPayload,
     ChemicalProduct,
@@ -72,6 +78,14 @@ export default function PesticidePage() {
     );
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+    // The REI clock is minute-granular; a 60 s tick keeps the banner and the
+    // detail panel honest without re-rendering the log every second.
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     useEffect(() => {
         fetchData();
@@ -356,6 +370,13 @@ export default function PesticidePage() {
     const longestRei = selectedApplication
         ? maxReiHours(selectedProducts)
         : undefined;
+    const selectedClock = selectedApplication ? reiClearAt(selectedApplication) : null;
+    const selectedStatus = selectedClock ? reiStatus(selectedClock, now) : null;
+
+    // Deliberately the FULL list, not `filteredApplications`: a date filter
+    // must not hide an area that is still closed. Memoised on the list and the
+    // minute tick so typing in the search box does not redo the clock math.
+    const restrictedNow = useMemo(() => restrictedAreas(applications, now), [applications, now]);
 
     return (
         <div className="space-y-8 pb-12">
@@ -434,6 +455,45 @@ export default function PesticidePage() {
 
             {activeTab === 'applications' && (
                 <div className="space-y-6">
+                    {restrictedNow.length > 0 && (
+                        <div className="border border-amber-300 bg-amber-50 shadow-sm">
+                            <div className="flex items-center gap-2 px-4 py-3 border-b border-amber-200">
+                                <AlertTriangle className="w-4 h-4 text-amber-700" />
+                                <h3 className="font-heading font-black uppercase tracking-[0.15em] text-[0.7rem] text-amber-800">
+                                    Areas under restricted entry
+                                </h3>
+                            </div>
+                            <ul className="divide-y divide-amber-200">
+                                {restrictedNow.map(({ event, clock }) => (
+                                    <li key={event.id}>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleViewApplication(event)}
+                                            className="w-full text-left px-4 py-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 hover:bg-amber-100 transition-colors"
+                                        >
+                                            <span className="font-heading font-black text-sm text-amber-900">
+                                                {event.area_applied || 'Area not recorded'}
+                                            </span>
+                                            <span className="text-xs font-sans text-amber-800">
+                                                {clock.hours} h REI
+                                            </span>
+                                            <span className="text-xs font-sans text-amber-800">
+                                                Open again {clock.clearLabel}
+                                            </span>
+                                            <span className="text-xs font-heading font-black uppercase tracking-wider text-amber-900">
+                                                {formatTimeLeft(clock.clearMs - now)}
+                                            </span>
+                                            {clock.timeEstimated && (
+                                                <span className="text-[0.65rem] font-sans italic text-amber-700">
+                                                    (spray time not recorded, estimated)
+                                                </span>
+                                            )}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     <div className="flex flex-col lg:flex-row gap-4 justify-between items-center bg-panel-white p-4 border border-border-color shadow-sm">
                         <div className="relative flex-1 w-full max-w-2xl">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -718,14 +778,51 @@ export default function PesticidePage() {
                                     </p>
                                 </div>
                             )}
-                            {longestRei != null && (
-                                <div>
-                                    <label className={detailLabelClasses}>
-                                        REI (longest in mix)
-                                    </label>
-                                    <p className="text-sm text-text-primary">{longestRei} hours</p>
-                                </div>
-                            )}
+                            <div>
+                                <label className={detailLabelClasses}>
+                                    REI (longest in mix)
+                                </label>
+                                {longestRei == null && (
+                                    <p className="text-sm text-text-secondary">
+                                        No REI recorded for this mix
+                                    </p>
+                                )}
+                                {longestRei === 0 && (
+                                    <>
+                                        <p className="text-sm text-text-primary">0 hours</p>
+                                        <p className="text-sm text-text-secondary">
+                                            No restricted-entry interval for this mix.
+                                        </p>
+                                    </>
+                                )}
+                                {longestRei != null && longestRei > 0 && (
+                                    <>
+                                        <p className="text-sm text-text-primary">
+                                            {longestRei} hours
+                                        </p>
+                                        {selectedClock ? (
+                                            <p className="text-sm text-text-primary">
+                                                Open again {selectedClock.clearLabel}
+                                            </p>
+                                        ) : (
+                                            <p className="text-xs text-text-secondary italic">
+                                                Clear time unavailable: the application date
+                                                is not usable.
+                                            </p>
+                                        )}
+                                        {selectedStatus?.restricted && (
+                                            <p className="text-sm font-heading font-black uppercase tracking-wider text-amber-800">
+                                                {formatTimeLeft(selectedStatus.msLeft)}
+                                            </p>
+                                        )}
+                                        {selectedClock?.timeEstimated && (
+                                            <p className="text-xs text-text-secondary italic">
+                                                (spray time not recorded, estimated)
+                                            </p>
+                                        )}
+                                    </>
+                                )}
+                            </div>
                         </div>
 
                         {(selectedApplication.weather_conditions ||
