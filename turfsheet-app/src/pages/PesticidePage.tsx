@@ -16,8 +16,11 @@ import {
     formatCourseLocation,
 } from '../lib/pesticideLogExport';
 import { buildReiNoticeHtml } from '../lib/reiNoticePrint';
+import { buildHistory, formatAuditValue, labelField } from '../lib/auditDiff';
+import type { AuditEntry } from '../lib/auditDiff';
 import {
     deletePesticideApplication,
+    fetchApplicationHistory,
     fetchCourseSettings,
     fetchPesticideApplications,
     insertPesticideApplication,
@@ -70,6 +73,10 @@ export default function PesticidePage() {
     const detailErrorRef = useRef<HTMLDivElement | null>(null);
     const [selectedApplication, setSelectedApplication] =
         useState<PesticideApplicationWithProducts | null>(null);
+    // Read-only audit history for the record in the detail modal.
+    const [historyEntries, setHistoryEntries] = useState<AuditEntry[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState<string | null>(null);
     const [editingApplication, setEditingApplication] =
         useState<PesticideApplicationWithProducts | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -212,6 +219,41 @@ export default function PesticidePage() {
             detailErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
     }, [detailError]);
+
+    // History loads when the modal opens for a record. Keyed on the id, not the
+    // object: refreshing the log replaces the object and must not refetch. A
+    // stale flag drops a response whose selection has already moved on, so one
+    // record can never display another record's history.
+    useEffect(() => {
+        const applicationId = selectedApplication?.id;
+        if (!isDetailModalOpen || !applicationId) return;
+
+        let stale = false;
+        setHistoryEntries([]);
+        setHistoryError(null);
+        setHistoryLoading(true);
+
+        fetchApplicationHistory(applicationId)
+            .then((rows) => {
+                if (stale) return;
+                setHistoryEntries(buildHistory(rows));
+            })
+            .catch((err: unknown) => {
+                if (stale) return;
+                const message =
+                    err instanceof Error ? err.message : 'Failed to load change history';
+                setHistoryError(message);
+                setHistoryEntries([]);
+            })
+            .finally(() => {
+                if (stale) return;
+                setHistoryLoading(false);
+            });
+
+        return () => {
+            stale = true;
+        };
+    }, [isDetailModalOpen, selectedApplication?.id]);
 
     const handleViewApplication = (app: PesticideApplicationWithProducts) => {
         setSelectedApplication(app);
@@ -443,6 +485,14 @@ export default function PesticidePage() {
             day: 'numeric',
             year: 'numeric',
         });
+    };
+
+    /** Audit timestamps are instants: show them on the course's own clock. */
+    const formatAuditWhen = (value: string | null) => {
+        if (!value) return 'Time not recorded';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+        return date.toLocaleString('en-US', { timeZone: 'America/Boise' });
     };
 
     const selectedProducts = selectedApplication?.products ?? [];
@@ -923,6 +973,71 @@ export default function PesticidePage() {
                                     </>
                                 )}
                             </div>
+                        </div>
+
+                        {/* Read-only change history. The audit table is written by
+                            triggers only; nothing here can edit it. */}
+                        <div className="border-t border-border-color pt-4">
+                            <h4 className="text-xs font-heading font-black uppercase tracking-wider text-text-secondary mb-3">
+                                History
+                            </h4>
+                            <p className="text-xs text-text-secondary mb-3">
+                                Shared logins: this identifies the account, not a person.
+                            </p>
+                            {historyLoading && (
+                                <p className="text-sm text-text-secondary">Loading history...</p>
+                            )}
+                            {!historyLoading && historyError && (
+                                <p role="alert" className="text-sm text-red-700">
+                                    History could not be loaded: {historyError}
+                                </p>
+                            )}
+                            {!historyLoading &&
+                                !historyError &&
+                                historyEntries.length === 0 && (
+                                    <p className="text-sm text-text-secondary">
+                                        No changes recorded since this entry was created.
+                                    </p>
+                                )}
+                            {!historyLoading && !historyError && historyEntries.length > 0 && (
+                                <ul className="space-y-2">
+                                    {historyEntries.map((entry) => (
+                                        <li
+                                            key={entry.id}
+                                            className="border border-border-color px-3 py-2"
+                                        >
+                                            <p className="text-xs text-text-secondary">
+                                                {formatAuditWhen(entry.changedAt)}
+                                                {' · '}
+                                                {entry.changedBy || 'unknown'}
+                                            </p>
+                                            <p className="text-sm text-text-primary mt-0.5">
+                                                {entry.lineLabel}
+                                                {entry.action === 'DELETE' && (
+                                                    <span className="ml-2 font-heading font-black uppercase tracking-wider text-[0.6rem] text-red-700">
+                                                        Deleted
+                                                    </span>
+                                                )}
+                                            </p>
+                                            {entry.changes.length > 0 && (
+                                                <ul className="mt-1 space-y-0.5">
+                                                    {entry.changes.map((change) => (
+                                                        <li
+                                                            key={change.field}
+                                                            className="text-xs text-text-secondary"
+                                                        >
+                                                            {labelField(change.field)}:{' '}
+                                                            {formatAuditValue(change.from)}
+                                                            {' -> '}
+                                                            {formatAuditValue(change.to)}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </div>
 
                         {(selectedApplication.weather_conditions ||
