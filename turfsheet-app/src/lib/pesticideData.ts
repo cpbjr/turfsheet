@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { fetchAllPages } from './pesticidePaging';
 import { toEventRow, toProductRow } from './pesticideApplication';
 import type {
   CourseSettings,
@@ -37,16 +38,27 @@ export const APPLICATION_SELECT = `
   )
 `;
 
-export async function fetchPesticideApplications(): Promise<PesticideApplicationWithProducts[]> {
-  const { data, error } = await supabase
-    .from('pesticide_applications')
-    .select(APPLICATION_SELECT)
-    .order('application_date', { ascending: false })
-    .order('application_time', { ascending: false, nullsFirst: false })
-    .order('line_number', { referencedTable: 'pesticide_application_products', ascending: true });
+export async function fetchAllPesticideApplications(): Promise<{
+  rows: PesticideApplicationWithProducts[];
+  fetched: number;
+}> {
+  return fetchAllPages<PesticideApplicationWithProducts>(async (from, to) => {
+    const { data, error } = await supabase
+      .from('pesticide_applications')
+      .select(APPLICATION_SELECT)
+      .order('application_date', { ascending: false })
+      .order('application_time', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .order('line_number', { referencedTable: 'pesticide_application_products', ascending: true })
+      .range(from, to);
 
-  if (error) throw error;
-  return (data as PesticideApplicationWithProducts[]) ?? [];
+    return { data: data as PesticideApplicationWithProducts[] | null, error };
+  });
+}
+
+export async function fetchPesticideApplications(): Promise<PesticideApplicationWithProducts[]> {
+  const { rows } = await fetchAllPesticideApplications();
+  return rows;
 }
 
 /**
