@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
+import { fetchAllPages } from './pesticidePaging';
 import { toEventRow, toProductRow } from './pesticideApplication';
+import type { PesticideAuditRow } from './auditDiff';
 import type {
   CourseSettings,
   PesticideApplicationDraft,
@@ -37,16 +39,65 @@ export const APPLICATION_SELECT = `
   )
 `;
 
-export async function fetchPesticideApplications(): Promise<PesticideApplicationWithProducts[]> {
-  const { data, error } = await supabase
-    .from('pesticide_applications')
-    .select(APPLICATION_SELECT)
-    .order('application_date', { ascending: false })
-    .order('application_time', { ascending: false, nullsFirst: false })
-    .order('line_number', { referencedTable: 'pesticide_application_products', ascending: true });
+export async function fetchAllPesticideApplications(): Promise<{
+  rows: PesticideApplicationWithProducts[];
+  fetched: number;
+}> {
+  return fetchAllPages<PesticideApplicationWithProducts>(async (from, to) => {
+    const { data, error } = await supabase
+      .from('pesticide_applications')
+      .select(APPLICATION_SELECT)
+      .order('application_date', { ascending: false })
+      .order('application_time', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .order('line_number', { referencedTable: 'pesticide_application_products', ascending: true })
+      .range(from, to);
 
-  if (error) throw error;
-  return (data as PesticideApplicationWithProducts[]) ?? [];
+    return { data: data as PesticideApplicationWithProducts[] | null, error };
+  });
+}
+
+export async function fetchPesticideApplications(): Promise<PesticideApplicationWithProducts[]> {
+  const { rows } = await fetchAllPesticideApplications();
+  return rows;
+}
+
+/**
+ * Read-only change history for one application (detail modal). Two selects,
+ * merged back into one raw list; the caller diffs with buildHistory.
+ *
+ * Product-line audit rows key on the line id, so this reaches them through
+ * old_data->>application_id. A product line deleted before this record was
+ * ever touched still matches: the trigger always wrote old_data.
+ *
+ * Both selects are capped at 500 rows (the newest ones, since the order is
+ * descending) and either failing throws. A half-loaded history would read as a
+ * shorter history, which is the one thing this panel must not do.
+ */
+export async function fetchApplicationHistory(
+  applicationId: string
+): Promise<PesticideAuditRow[]> {
+  const [eventResult, productResult] = await Promise.all([
+    supabase
+      .from('pesticide_application_audit')
+      .select('*')
+      .eq('table_name', 'pesticide_applications')
+      .eq('record_id', applicationId)
+      .order('changed_at', { ascending: false })
+      .limit(500),
+    supabase
+      .from('pesticide_application_audit')
+      .select('*')
+      .eq('table_name', 'pesticide_application_products')
+      .eq('old_data->>application_id', applicationId)
+      .order('changed_at', { ascending: false })
+      .limit(500),
+  ]);
+
+  if (eventResult.error) throw eventResult.error;
+  if (productResult.error) throw productResult.error;
+
+  return [...(eventResult.data ?? []), ...(productResult.data ?? [])] as PesticideAuditRow[];
 }
 
 /**

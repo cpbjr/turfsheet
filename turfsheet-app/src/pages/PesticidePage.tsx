@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Search, Plus, Printer, Download, ClipboardList, Package, Calculator, Edit2, Trash2 } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2, AlertTriangle } from 'lucide-react';
 import Modal from '../components/ui/Modal';
 import PesticideForm from '../components/pesticide/PesticideForm';
 import PesticideEventRow from '../components/pesticide/PesticideEventRow';
@@ -10,10 +10,17 @@ import { sameId } from '../lib/utils';
 import { formatMethod } from '../lib/pesticideOptions';
 import {
     buildPesticideLogPrintHtml,
+    downloadPesticideArchive,
+    downloadPesticideLogCsv,
     downloadPesticideLogPdf,
+    formatCourseLocation,
 } from '../lib/pesticideLogExport';
+import { buildReiNoticeHtml } from '../lib/reiNoticePrint';
+import { buildHistory, formatAuditValue, labelField } from '../lib/auditDiff';
+import type { AuditEntry } from '../lib/auditDiff';
 import {
     deletePesticideApplication,
+    fetchApplicationHistory,
     fetchCourseSettings,
     fetchPesticideApplications,
     insertPesticideApplication,
@@ -25,6 +32,12 @@ import {
     maxReiHours,
     resolveMethod,
 } from '../lib/pesticideApplication';
+import {
+    formatTimeLeft,
+    reiClearAt,
+    reiStatus,
+    restrictedAreas,
+} from '../lib/reiClock';
 import type {
     CalculatorRecordPayload,
     ChemicalProduct,
@@ -60,6 +73,10 @@ export default function PesticidePage() {
     const detailErrorRef = useRef<HTMLDivElement | null>(null);
     const [selectedApplication, setSelectedApplication] =
         useState<PesticideApplicationWithProducts | null>(null);
+    // Read-only audit history for the record in the detail modal.
+    const [historyEntries, setHistoryEntries] = useState<AuditEntry[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState<string | null>(null);
     const [editingApplication, setEditingApplication] =
         useState<PesticideApplicationWithProducts | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -70,6 +87,14 @@ export default function PesticidePage() {
     );
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+    // The REI clock is minute-granular; a 60 s tick keeps the banner and the
+    // detail panel honest without re-rendering the log every second.
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     useEffect(() => {
         fetchData();
@@ -195,6 +220,41 @@ export default function PesticidePage() {
         }
     }, [detailError]);
 
+    // History loads when the modal opens for a record. Keyed on the id, not the
+    // object: refreshing the log replaces the object and must not refetch. A
+    // stale flag drops a response whose selection has already moved on, so one
+    // record can never display another record's history.
+    useEffect(() => {
+        const applicationId = selectedApplication?.id;
+        if (!isDetailModalOpen || !applicationId) return;
+
+        let stale = false;
+        setHistoryEntries([]);
+        setHistoryError(null);
+        setHistoryLoading(true);
+
+        fetchApplicationHistory(applicationId)
+            .then((rows) => {
+                if (stale) return;
+                setHistoryEntries(buildHistory(rows));
+            })
+            .catch((err: unknown) => {
+                if (stale) return;
+                const message =
+                    err instanceof Error ? err.message : 'Failed to load change history';
+                setHistoryError(message);
+                setHistoryEntries([]);
+            })
+            .finally(() => {
+                if (stale) return;
+                setHistoryLoading(false);
+            });
+
+        return () => {
+            stale = true;
+        };
+    }, [isDetailModalOpen, selectedApplication?.id]);
+
     const handleViewApplication = (app: PesticideApplicationWithProducts) => {
         setSelectedApplication(app);
         // Clear any prior rejection so it cannot surface against a different record.
@@ -276,6 +336,83 @@ export default function PesticidePage() {
         printWindow.document.close();
     };
 
+    /** Staff name only when it is real; the sign leaves a blank line otherwise. */
+    const staffNameOrEmpty = (id?: string | number) =>
+        staffMembers.find((s) => sameId(s.id, id))?.name ?? '';
+
+    /**
+     * "Dec 5, 2026 at 08:00" from the recorded date and time. A missing time is
+     * omitted entirely: the sign never converts a missing spray time into one.
+     */
+    const formatSprayedLabel = (event: PesticideApplicationWithProducts) => {
+        const rawDate = (event.application_date ?? '').trim();
+        const date = new Date(`${rawDate}T00:00:00`);
+        const dateLabel = Number.isNaN(date.getTime())
+            ? rawDate
+            : date.toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+              });
+        const time = (event.application_time ?? '').trim();
+        return time ? `${dateLabel} at ${time}` : dateLabel;
+    };
+
+    /**
+     * One-page notice for the sprayed area. Refuses to print when there is no
+     * real REI and when the restriction has already cleared, so a stale sign
+     * can never be posted.
+     */
+    const handlePrintReiNotice = (event: PesticideApplicationWithProducts) => {
+        setStatusMessage(null);
+
+        const clock = reiClearAt(event);
+        if (!clock) {
+            setStatusMessage('No REI recorded for this mix, so there is nothing to post.');
+            return;
+        }
+        if (!reiStatus(clock, Date.now()).restricted) {
+            setStatusMessage(
+                `This area is already open (cleared ${clock.clearLabel}). No notice printed.`
+            );
+            return;
+        }
+
+        const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+            setStatusMessage(
+                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+            );
+            return;
+        }
+
+        printWindow.document.write(
+            buildReiNoticeHtml({
+                courseName: courseSettings?.course_name ?? '',
+                courseLocation: formatCourseLocation(courseSettings),
+                area: event.area_applied ?? '',
+                sprayedLabel: formatSprayedLabel(event),
+                clearLabel: clock.clearLabel,
+                hours: clock.hours,
+                timeEstimated: clock.timeEstimated,
+                products: [...(event.products ?? [])]
+                    .sort((a, b) => (a.line_number ?? 0) - (b.line_number ?? 0))
+                    .map((product) => ({
+                        name: product.product_name,
+                        epaReg: product.epa_registration_number,
+                        reiHours: product.rei_hours,
+                    })),
+                appliedBy: staffNameOrEmpty(event.operator_id),
+                printedLabel: new Date().toLocaleString('en-US', {
+                    timeZone: 'America/Boise',
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                }),
+            })
+        );
+        printWindow.document.close();
+    };
+
     const handleDownloadPdf = () => {
         if (!assertExportReady('download')) return;
         try {
@@ -294,6 +431,48 @@ export default function PesticidePage() {
         }
     };
 
+    const handleExportCsv = () => {
+        if (!assertExportReady('download')) return;
+        try {
+            downloadPesticideLogCsv(filteredApplications, staffMembers, {
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+                course: courseSettings,
+            });
+            const lines = flattenEventsToLogLines(filteredApplications).length;
+            setStatusMessage(
+                `Exported CSV (${filteredApplications.length} application${filteredApplications.length !== 1 ? 's' : ''}, ${lines} product line${lines !== 1 ? 's' : ''}).`
+            );
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : 'Unknown error';
+            setStatusMessage(`CSV export failed: ${msg}`);
+        }
+    };
+
+    const handleExportArchive = () => {
+        if (!assertExportReady('download')) return;
+        try {
+            downloadPesticideArchive(filteredApplications, staffMembers, {
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+                course: courseSettings,
+                // Record exactly what narrowed the export so the archive explains itself.
+                filter: {
+                    date_from: dateFrom || null,
+                    date_to: dateTo || null,
+                    search: searchQuery.trim() || null,
+                },
+            });
+            const lines = flattenEventsToLogLines(filteredApplications).length;
+            setStatusMessage(
+                `Exported archive (${filteredApplications.length} application${filteredApplications.length !== 1 ? 's' : ''}, ${lines} product line${lines !== 1 ? 's' : ''}).`
+            );
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : 'Unknown error';
+            setStatusMessage(`Archive export failed: ${msg}`);
+        }
+    };
+
     const inputClasses =
         'bg-panel-white border border-border-color px-4 py-2 text-sm focus:border-turf-green outline-none transition-colors font-sans';
     const detailLabelClasses =
@@ -308,10 +487,25 @@ export default function PesticidePage() {
         });
     };
 
+    /** Audit timestamps are instants: show them on the course's own clock. */
+    const formatAuditWhen = (value: string | null) => {
+        if (!value) return 'Time not recorded';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+        return date.toLocaleString('en-US', { timeZone: 'America/Boise' });
+    };
+
     const selectedProducts = selectedApplication?.products ?? [];
     const longestRei = selectedApplication
         ? maxReiHours(selectedProducts)
         : undefined;
+    const selectedClock = selectedApplication ? reiClearAt(selectedApplication) : null;
+    const selectedStatus = selectedClock ? reiStatus(selectedClock, now) : null;
+
+    // Deliberately the FULL list, not `filteredApplications`: a date filter
+    // must not hide an area that is still closed. Memoised on the list and the
+    // minute tick so typing in the search box does not redo the clock math.
+    const restrictedNow = useMemo(() => restrictedAreas(applications, now), [applications, now]);
 
     return (
         <div className="space-y-8 pb-12">
@@ -345,6 +539,22 @@ export default function PesticidePage() {
                         </button>
                         <button
                             type="button"
+                            onClick={handleExportCsv}
+                            className="bg-panel-white border border-border-color text-text-primary px-6 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.7rem] uppercase tracking-[0.15em]"
+                        >
+                            <FileSpreadsheet className="w-4 h-4" />
+                            Export CSV
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleExportArchive}
+                            className="bg-panel-white border border-border-color text-text-primary px-6 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.7rem] uppercase tracking-[0.15em]"
+                        >
+                            <Archive className="w-4 h-4" />
+                            Export archive
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => setIsAddModalOpen(true)}
                             className="bg-turf-green text-white px-6 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-turf-green-dark hover:-translate-y-0.5 transition-all duration-300 text-[0.7rem] uppercase tracking-[0.15em]"
                         >
@@ -374,6 +584,54 @@ export default function PesticidePage() {
 
             {activeTab === 'applications' && (
                 <div className="space-y-6">
+                    {restrictedNow.length > 0 && (
+                        <div className="border border-amber-300 bg-amber-50 shadow-sm">
+                            <div className="flex items-center gap-2 px-4 py-3 border-b border-amber-200">
+                                <AlertTriangle className="w-4 h-4 text-amber-700" />
+                                <h3 className="font-heading font-black uppercase tracking-[0.15em] text-[0.7rem] text-amber-800">
+                                    Areas under restricted entry
+                                </h3>
+                            </div>
+                            <ul className="divide-y divide-amber-200">
+                                {restrictedNow.map(({ event, clock }) => (
+                                    <li key={event.id} className="flex items-stretch">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleViewApplication(event)}
+                                            className="flex-1 text-left px-4 py-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 hover:bg-amber-100 transition-colors"
+                                        >
+                                            <span className="font-heading font-black text-sm text-amber-900">
+                                                {event.area_applied || 'Area not recorded'}
+                                            </span>
+                                            <span className="text-xs font-sans text-amber-800">
+                                                {clock.hours} h REI
+                                            </span>
+                                            <span className="text-xs font-sans text-amber-800">
+                                                Open again {clock.clearLabel}
+                                            </span>
+                                            <span className="text-xs font-heading font-black uppercase tracking-wider text-amber-900">
+                                                {formatTimeLeft(clock.clearMs - now)}
+                                            </span>
+                                            {clock.timeEstimated && (
+                                                <span className="text-[0.65rem] font-sans italic text-amber-700">
+                                                    (spray time not recorded, estimated)
+                                                </span>
+                                            )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handlePrintReiNotice(event)}
+                                            className="shrink-0 border-l border-amber-200 px-3 py-3 flex items-center gap-2 font-heading font-black text-[0.6rem] uppercase tracking-[0.15em] text-amber-900 hover:bg-amber-100 transition-colors"
+                                            aria-label={`Print REI notice for ${event.area_applied || 'this area'}`}
+                                        >
+                                            <Printer className="w-3.5 h-3.5" />
+                                            Print notice
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     <div className="flex flex-col lg:flex-row gap-4 justify-between items-center bg-panel-white p-4 border border-border-color shadow-sm">
                         <div className="relative flex-1 w-full max-w-2xl">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
@@ -658,13 +916,127 @@ export default function PesticidePage() {
                                     </p>
                                 </div>
                             )}
-                            {longestRei != null && (
-                                <div>
-                                    <label className={detailLabelClasses}>
-                                        REI (longest in mix)
-                                    </label>
-                                    <p className="text-sm text-text-primary">{longestRei} hours</p>
-                                </div>
+                            <div>
+                                <label className={detailLabelClasses}>
+                                    REI (longest in mix)
+                                </label>
+                                {longestRei == null && (
+                                    <p className="text-sm text-text-secondary">
+                                        No REI recorded for this mix
+                                    </p>
+                                )}
+                                {longestRei === 0 && (
+                                    <>
+                                        <p className="text-sm text-text-primary">0 hours</p>
+                                        <p className="text-sm text-text-secondary">
+                                            No restricted-entry interval for this mix.
+                                        </p>
+                                    </>
+                                )}
+                                {longestRei != null && longestRei > 0 && (
+                                    <>
+                                        <p className="text-sm text-text-primary">
+                                            {longestRei} hours
+                                        </p>
+                                        {selectedClock ? (
+                                            <p className="text-sm text-text-primary">
+                                                Open again {selectedClock.clearLabel}
+                                            </p>
+                                        ) : (
+                                            <p className="text-xs text-text-secondary italic">
+                                                Clear time unavailable: the application date
+                                                is not usable.
+                                            </p>
+                                        )}
+                                        {selectedStatus?.restricted && (
+                                            <p className="text-sm font-heading font-black uppercase tracking-wider text-amber-800">
+                                                {formatTimeLeft(selectedStatus.msLeft)}
+                                            </p>
+                                        )}
+                                        {selectedClock?.timeEstimated && (
+                                            <p className="text-xs text-text-secondary italic">
+                                                (spray time not recorded, estimated)
+                                            </p>
+                                        )}
+                                        {selectedClock && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handlePrintReiNotice(selectedApplication)
+                                                }
+                                                className="mt-3 bg-panel-white border border-border-color text-text-primary px-3 py-2 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.6rem] uppercase tracking-[0.15em]"
+                                            >
+                                                <Printer className="w-3.5 h-3.5" />
+                                                Print REI notice
+                                            </button>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Read-only change history. The audit table is written by
+                            triggers only; nothing here can edit it. */}
+                        <div className="border-t border-border-color pt-4">
+                            <h4 className="text-xs font-heading font-black uppercase tracking-wider text-text-secondary mb-3">
+                                History
+                            </h4>
+                            <p className="text-xs text-text-secondary mb-3">
+                                Shared logins: this identifies the account, not a person.
+                            </p>
+                            {historyLoading && (
+                                <p className="text-sm text-text-secondary">Loading history...</p>
+                            )}
+                            {!historyLoading && historyError && (
+                                <p role="alert" className="text-sm text-red-700">
+                                    History could not be loaded: {historyError}
+                                </p>
+                            )}
+                            {!historyLoading &&
+                                !historyError &&
+                                historyEntries.length === 0 && (
+                                    <p className="text-sm text-text-secondary">
+                                        No changes recorded since this entry was created.
+                                    </p>
+                                )}
+                            {!historyLoading && !historyError && historyEntries.length > 0 && (
+                                <ul className="space-y-2">
+                                    {historyEntries.map((entry) => (
+                                        <li
+                                            key={entry.id}
+                                            className="border border-border-color px-3 py-2"
+                                        >
+                                            <p className="text-xs text-text-secondary">
+                                                {formatAuditWhen(entry.changedAt)}
+                                                {' · '}
+                                                {entry.changedBy || 'unknown'}
+                                            </p>
+                                            <p className="text-sm text-text-primary mt-0.5">
+                                                {entry.lineLabel}
+                                                {entry.action === 'DELETE' && (
+                                                    <span className="ml-2 font-heading font-black uppercase tracking-wider text-[0.6rem] text-red-700">
+                                                        Deleted
+                                                    </span>
+                                                )}
+                                            </p>
+                                            {entry.changes.length > 0 && (
+                                                <ul className="mt-1 space-y-0.5">
+                                                    {entry.changes.map((change) => (
+                                                        <li
+                                                            key={change.field}
+                                                            className="text-xs text-text-secondary"
+                                                        >
+                                                            {labelField(change.field)}:{' '}
+                                                            {formatAuditValue(change.from)}
+                                                            {' -> '}
+                                                            {formatAuditValue(change.to)}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
                             )}
                         </div>
 
