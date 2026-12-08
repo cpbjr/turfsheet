@@ -32,3 +32,6 @@ env/
 # Project
 .claude/
 worktree/
+
+# Scratch and working notes
+tmp/
