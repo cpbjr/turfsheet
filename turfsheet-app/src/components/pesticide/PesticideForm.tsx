@@ -300,6 +300,14 @@ export default function PesticideForm({
                 );
                 return;
             }
+            // A new line must carry an REI. An existing line (id present) keeps whatever it
+            // holds, so editing an old record never demands a backfill. 0 is a real answer.
+            if (!l.id && String(l.rei_hours ?? '').trim() === '') {
+                alert(
+                    `Product line ${i + 1} is missing the REI. Enter 0 when the label sets no restriction.`
+                );
+                return;
+            }
         }
 
         const names = surviving.map((l) => l.product_name.trim().toLowerCase());
