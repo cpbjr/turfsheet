@@ -64,7 +64,7 @@ function initialFormState(initialData?: ChemicalProduct): ProductFormState {
             active_ingredient: '',
             concentration_pct: '',
             analysis: '',
-            rei_hours: '0',
+            rei_hours: '',
             default_rate: '',
             rate_unit: 'oz/1000sqft',
             carrier_volume_gal: '2',
@@ -86,7 +86,7 @@ function initialFormState(initialData?: ChemicalProduct): ProductFormState {
         active_ingredient: initialData.active_ingredient || '',
         concentration_pct: initialData.concentration_pct?.toString() || '',
         analysis: initialData.analysis || '',
-        rei_hours: initialData.rei_hours.toString(),
+        rei_hours: initialData.rei_hours != null ? String(initialData.rei_hours) : '',
         default_rate: initialData.default_rate?.toString() || '',
         rate_unit: initialData.rate_unit,
         carrier_volume_gal: initialData.carrier_volume_gal.toString(),
@@ -123,6 +123,12 @@ export default function ProductForm({ onSubmit, onCancel, initialData, existingN
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (checkDuplicate(formData.name)) return;
+        // Blank must not reach the || 0 below, which would silently record a zero REI
+        // the label never set. A typed 0 is still explicit and legal.
+        if (formData.rei_hours.trim() === '') {
+            alert('REI is required. Enter 0 when the label sets no restriction.');
+            return;
+        }
         onSubmit({
             name: formData.name,
             type: formData.type,
@@ -247,7 +253,7 @@ export default function ProductForm({ onSubmit, onCancel, initialData, existingN
                     />
                 </div>
                 <div>
-                    <label className={labelClasses}>REI (Re-Entry Interval Hours)</label>
+                    <label className={labelClasses}>REI (Re-Entry Interval Hours) *</label>
                     <input
                         type="number"
                         min="0"

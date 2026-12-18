@@ -82,12 +82,25 @@ export function toEventRow(event: EventDraft): Record<string, unknown> {
   };
 }
 
-/** ProductLineDraft -> turfsheet.pesticide_application_products row. */
+/**
+ * ProductLineDraft -> turfsheet.pesticide_application_products row.
+ *
+ * A blank REI is refused for a new line (no id): a new record, or a new line
+ * added to any record. A line that already exists in the database (id present)
+ * keeps whatever it holds, so an old record with no REI still re-saves.
+ * Zero stays an explicit fact meaning the label sets no restriction.
+ */
 export function toProductRow(
   line: ProductLineDraft,
   lineNumber: number,
   applicationId?: string
 ): Record<string, unknown> {
+  const reiHours = intOrNull(line.rei_hours);
+  if (!line.id && reiHours === null) {
+    throw new Error(
+      `Product line ${lineNumber} is missing the REI. Enter 0 when the label sets no restriction.`
+    );
+  }
   const row: Record<string, unknown> = {
     line_number: lineNumber,
     product_name: String(line.product_name ?? '').trim(),
@@ -99,7 +112,7 @@ export function toProductRow(
     rate_unit: trimOrNull(line.rate_unit),
     total_amount_used: trimOrNull(line.total_amount_used),
     amount_per_tank: trimOrNull(line.amount_per_tank),
-    rei_hours: intOrNull(line.rei_hours),
+    rei_hours: reiHours,
     target_pest: trimOrNull(line.target_pest),
     method: trimOrNull(line.method),
   };

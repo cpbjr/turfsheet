@@ -21,6 +21,12 @@ function intOrNull(value) {
 }
 
 function toProductRow(line, lineNumber, applicationId) {
+  const reiHours = intOrNull(line.rei_hours);
+  if (!line.id && reiHours === null) {
+    throw new Error(
+      `Product line ${lineNumber} is missing the REI. Enter 0 when the label sets no restriction.`
+    );
+  }
   const row = {
     line_number: lineNumber,
     product_name: String(line.product_name ?? '').trim(),
@@ -32,7 +38,7 @@ function toProductRow(line, lineNumber, applicationId) {
     rate_unit: trimOrNull(line.rate_unit),
     total_amount_used: trimOrNull(line.total_amount_used),
     amount_per_tank: trimOrNull(line.amount_per_tank),
-    rei_hours: intOrNull(line.rei_hours),
+    rei_hours: reiHours,
     target_pest: trimOrNull(line.target_pest),
     method: trimOrNull(line.method),
   };
@@ -130,14 +136,27 @@ assert.equal(row.line_number, 2);
 assert.equal(row.application_id, 'app-1');
 
 assert.equal(
-  'application_id' in toProductRow({ product_name: 'X', application_rate: '1' }, 1),
+  'application_id' in toProductRow({ product_name: 'X', application_rate: '1', rei_hours: '0' }, 1),
   false,
   'application_id omitted when not yet known'
 );
+// A new line (no id) cannot carry a blank or unparseable REI.
+assert.throws(
+  () => toProductRow({ product_name: 'X', application_rate: '1' }, 1),
+  /line 1/i,
+  'a new line with no REI is refused'
+);
+assert.throws(
+  () => toProductRow({ product_name: 'X', application_rate: '1', rei_hours: 'n/a' }, 1),
+  /line 1/i,
+  'a new line with an unparseable REI is refused'
+);
+// A line that already exists keeps its silence and re-saves untouched.
 assert.equal(
-  toProductRow({ product_name: 'X', application_rate: '1', rei_hours: 'n/a' }, 1).rei_hours,
+  toProductRow({ product_name: 'X', application_rate: '1', id: 'p1', rei_hours: 'n/a' }, 1)
+    .rei_hours,
   null,
-  'unparseable rei_hours becomes NULL rather than NaN'
+  'an existing line maps an empty or unparseable REI to NULL rather than throwing'
 );
 
 // -------------------------------------------------------------- productSummary

@@ -203,7 +203,7 @@ export default function ProductLineFields({
                     />
                 </div>
                 <div>
-                    <label className={labelClasses}>REI (Hours)</label>
+                    <label className={labelClasses}>REI (Hours) *</label>
                     <input
                         type="number"
                         min="0"
@@ -212,6 +212,9 @@ export default function ProductLineFields({
                         value={line.rei_hours}
                         onChange={(e) => onChange({ rei_hours: e.target.value })}
                     />
+                    <p className="text-[0.65rem] text-text-secondary mt-1 font-sans">
+                        Enter 0 when the label sets no REI.
+                    </p>
                 </div>
             </div>
 
