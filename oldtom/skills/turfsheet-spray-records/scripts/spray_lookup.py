@@ -75,6 +75,9 @@ def supabase_get(base, key, path, params=None):
             body = ""
         print(f"{path}: HTTP {e.code} {body}".rstrip(), file=sys.stderr)
         sys.exit(1)
+    except (urllib.error.URLError, TimeoutError) as e:
+        print(f"{path}: {e}".rstrip(), file=sys.stderr)
+        sys.exit(1)
 
 
 def compass(deg):
