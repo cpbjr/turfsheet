@@ -1,0 +1,92 @@
+# TurfSheet demo course stack.
+#
+# This is a separate Supabase project from the repo's supabase/ folder, so
+# `supabase start` here never reads the 77 legacy files in supabase/migrations/.
+# One database per course: this stack is the demo course only (Pinecrest Hills).
+#
+# Port map, all inside 54331 to 54339 as the card requires:
+#   54331  API (PostgREST + GoTrue + Storage through Kong)
+#   54332  Postgres
+#   54333  Studio
+#   54334  edge runtime inspector (only when the inspector is on)
+#   54335  Mailpit web UI
+#   54336  connection pooler   (disabled)
+#   54337  analytics (Logflare)
+#   54338  free, reserved for the next service that needs one
+#   54339  db diff shadow database (only during `supabase db diff`)
+#
+# Nothing here binds 10.0.1.70. That address is not on this host.
+#
+# No secret is in this file. The JWT secret comes from the environment through
+# env(), and scripts/course/build-demo.sh exports it from
+# /home/wpauser/.config/turfsheet-demo/jwt-secret (mode 600, outside the repo).
+
+project_id = "turfsheet-demo"
+
+[api]
+enabled = true
+port = 54331
+schemas = ["public", "graphql_public", "turfsheet"]
+extra_search_path = ["public", "extensions", "turfsheet"]
+max_rows = 1000
+
+[db]
+port = 54332
+shadow_port = 54339
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 54336
+pool_mode = "transaction"
+
+[db.migrations]
+# This project has no migrations folder of its own. The baseline and the
+# runner-owned migrations are applied by scripts/course/build-demo.sh.
+enabled = false
+
+[db.seed]
+enabled = false
+
+[realtime]
+enabled = true
+
+[studio]
+enabled = true
+port = 54333
+api_url = "http://10.0.1.77:54331"
+
+[local_smtp]
+enabled = true
+port = 54335
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+# The three buckets (attachments, maintenance-photos, spray-sources) and their
+# storage.objects policies come from the baseline, not from this config.
+
+[analytics]
+enabled = true
+port = 54337
+backend = "postgres"
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173", "http://10.0.1.77:5173"]
+jwt_expiry = 3600
+enable_signup = true
+enable_refresh_token_rotation = true
+minimum_password_length = 8
+# Not the CLI default. Supplied by the environment, never committed.
+jwt_secret = "env(TURFSHEET_DEMO_JWT_SECRET)"
+
+[auth.email]
+enabled = true
+enable_confirmations = false
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+inspector_port = 54334

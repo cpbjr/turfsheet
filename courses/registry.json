@@ -1,0 +1,25 @@
+[
+  {
+    "slug": "demo",
+    "name": "Pinecrest Hills Golf Club (demo)",
+    "db_host": "10.0.1.77",
+    "db_port": 54332,
+    "db_name": "postgres",
+    "db_user": "postgres",
+    "vault_item": "TurfSheet Demo DB",
+    "kind": "demo",
+    "runner_enabled": true,
+    "password_file": "/home/wpauser/.config/turfsheet-demo/db-password"
+  },
+  {
+    "slug": "banbury",
+    "name": "Banbury Golf Club (live)",
+    "db_host": "set in phase 3",
+    "db_port": 5432,
+    "db_name": "postgres",
+    "db_user": "postgres",
+    "vault_item": "TurfSheet Banbury DB",
+    "kind": "live",
+    "runner_enabled": false
+  }
+]
