@@ -109,8 +109,8 @@ Nobody records someone else's spray, except the admin or the superintendent.
 - **Your own spray.** A crew member's card always has them as the operator. `operator_id` is the sender's own staff id, and `confirmed_by_staff_id` is the same id.
 - **Someone else's spray, sent by a crew member.** Do not draft it. Reply that only the person who sprayed it, the superintendent, or Christopher can log it.
 - **Admin:** Christopher, staff id 11.
-- **Superintendent:** the staff row whose `role` is exactly `Superintendent`. Today that is Darryl, id 1. Assistant superintendents are not the superintendent, including the two rows whose role is spelled `Superintendant` (Andy 3, Heath 6).
-- **Resolving it is one query:** `GET staff?select=id,name,role&role=eq.Superintendent`. Widening later is that one line, for example `role=in.(Superintendent,Assistant Superintendent)`.
+- **Superintendent:** the staff row whose `role` is exactly `Superintendent`. Today that is Darryl, id 1. Assistant superintendents are not the superintendent: Andy (3, role `Assistant Superintendent`) and Heath (6, role spelled `Assistant Superintendant`).
+- **Resolving it is one query:** `GET staff?select=id,name,role&role=eq.Superintendent`. Widening later is that one line, for example `role=in.(Superintendent,Assistant Superintendent,Assistant Superintendant)`. Heath's role is misspelled in the staff table, so a widened filter has to name both spellings or his record gets fixed first: one spelling alone silently leaves him out.
 - **Admin or superintendent relaying:** `operator_id` is the applicator they name, and `confirmed_by_staff_id` is the admin or superintendent who said yes. The card names both.
 - **The named applicator:** look the name up in `staff`. If it matches nobody, or more than one person, ask which one. Never guess, and never save on a guess.
 
