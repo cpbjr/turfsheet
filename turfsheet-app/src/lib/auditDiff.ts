@@ -50,6 +50,14 @@ const SKIPPED_FIELDS = new Set(['updated_at', 'created_at', 'id', 'application_i
 const FIELD_LABELS: Record<string, string> = {
   rei_hours: 'REI hours',
   epa_registration_number: 'EPA reg. #',
+  // Provenance. These appear in History only if something ever changes them,
+  // which the app's own edit path never does.
+  entry_source: 'Source',
+  source_media_path: 'Source file',
+  source_transcript: 'Source transcript',
+  confirmed_by_staff_id: 'Confirmed by',
+  confirmed_at: 'Confirmed at',
+  confirmed_via: 'Confirmed via',
 };
 
 /** Short all-caps tokens that would look wrong title-cased. */

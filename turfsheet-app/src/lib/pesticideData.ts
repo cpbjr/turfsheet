@@ -32,6 +32,8 @@ export const APPLICATION_SELECT = `
   humidity, weather_conditions, worker_protection_exchange, worker_protection_requirements,
   wps_contact_name, wps_contact_date, wps_contact_time, supervisor_name, supervisor_license,
   notes, created_at, updated_at,
+  entry_source, source_media_path, source_transcript,
+  confirmed_by_staff_id, confirmed_at, confirmed_via,
   products:pesticide_application_products (
     id, application_id, line_number, product_name, epa_registration_number, active_ingredient,
     manufacturer, epa_lot_number, application_rate, rate_unit, total_amount_used,
@@ -101,13 +103,23 @@ export async function fetchApplicationHistory(
 }
 
 /**
- * Insert parent, then product lines. If the line insert fails, delete the parent
- * so we never leave a childless event (Migration B blocker).
+ * Insert parent, then product lines.
+ *
+ * Every line is built and checked BEFORE the header exists (D7). toProductRow
+ * refuses a new line with no REI, and the 2-year retention trigger refuses the
+ * old cleanup delete, so a line failure after the header insert would leave an
+ * empty record that cannot be removed. Building first means a refusal writes
+ * nothing at all.
+ *
+ * entry_source 'form' is set here, on the write payload only. toEventRow stays
+ * free of provenance so an edit can never rewrite a Tom record's source.
  */
 export async function insertPesticideApplication(
   draft: PesticideApplicationDraft
 ): Promise<string> {
-  const eventRow = toEventRow(draft.event);
+  const productRows = draft.lines.map((line, i) => toProductRow(line, i + 1));
+
+  const eventRow = { ...toEventRow(draft.event), entry_source: 'form' as const };
   const { data: parent, error: parentError } = await supabase
     .from('pesticide_applications')
     .insert(eventRow)
@@ -117,13 +129,11 @@ export async function insertPesticideApplication(
   if (parentError) throw parentError;
   const applicationId = parent.id as string;
 
-  const productRows = draft.lines.map((line, i) =>
-    toProductRow(line, i + 1, applicationId)
-  );
+  const rows = productRows.map((row) => ({ ...row, application_id: applicationId }));
 
   const { error: linesError } = await supabase
     .from('pesticide_application_products')
-    .insert(productRows);
+    .insert(rows);
 
   if (linesError) {
     await supabase.from('pesticide_applications').delete().eq('id', applicationId);

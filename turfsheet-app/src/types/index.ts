@@ -322,6 +322,18 @@ export interface PesticideApplicationEvent {
   supervisor_name?: string;
   supervisor_license?: string;
   notes?: string;
+  /**
+   * Provenance, added 2026-12-19. All optional and absent on anything the form
+   * writes, because the form's mapper (toEventRow) must never carry them: an
+   * edit would otherwise overwrite a Tom record's source with 'form'.
+   * Written once, by turfsheet.log_tom_application.
+   */
+  entry_source?: string | null;
+  source_media_path?: string | null;
+  source_transcript?: string | null;
+  confirmed_by_staff_id?: number | null;
+  confirmed_at?: string | null;
+  confirmed_via?: string | null;
   created_at: string;
   updated_at: string;
 }

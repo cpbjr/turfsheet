@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatMethod } from '../../lib/pesticideOptions';
 import { productSummary, resolveMethod } from '../../lib/pesticideApplication';
+import { isTomSource } from '../../lib/entrySource';
 import type { PesticideApplicationWithProducts } from '../../types';
 
 interface PesticideEventRowProps {
@@ -56,6 +57,16 @@ export default function PesticideEventRow({
                     {formatDate(event.application_date)}
                     {event.application_time ? (
                         <span className="text-text-secondary text-xs ml-1">{event.application_time}</span>
+                    ) : null}
+                    {/* Where the record came from. Typed and pre-2026-12-19 rows
+                        say nothing, because for them the date is the whole story. */}
+                    {isTomSource(event.entry_source) ? (
+                        <span
+                            className="ml-2 align-middle text-[0.55rem] font-heading font-black uppercase tracking-widest text-text-secondary border border-border-color rounded px-1 py-0.5"
+                            title="Written by Old Tom from a photo, voice note or text, and confirmed in Telegram"
+                        >
+                            Tom
+                        </span>
                     ) : null}
                 </span>
                 <span className="text-sm font-sans text-text-primary font-medium">

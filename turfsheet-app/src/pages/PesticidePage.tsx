@@ -18,6 +18,7 @@ import {
 import { buildReiNoticeHtml } from '../lib/reiNoticePrint';
 import { buildHistory, formatAuditValue, labelField } from '../lib/auditDiff';
 import type { AuditEntry } from '../lib/auditDiff';
+import { confirmationLine, entrySourceLabel, isTomSource } from '../lib/entrySource';
 import {
     deletePesticideApplication,
     fetchApplicationHistory,
@@ -77,6 +78,9 @@ export default function PesticidePage() {
     const [historyEntries, setHistoryEntries] = useState<AuditEntry[]>([]);
     const [historyLoading, setHistoryLoading] = useState(false);
     const [historyError, setHistoryError] = useState<string | null>(null);
+    // The signed URL for a Tom record's source photo can expire or the object
+    // can be gone. That is a fact about one file, not a page error.
+    const [sourceMediaError, setSourceMediaError] = useState<string | null>(null);
     const [editingApplication, setEditingApplication] =
         useState<PesticideApplicationWithProducts | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -259,7 +263,26 @@ export default function PesticidePage() {
         setSelectedApplication(app);
         // Clear any prior rejection so it cannot surface against a different record.
         setDetailError(null);
+        setSourceMediaError(null);
         setIsDetailModalOpen(true);
+    };
+
+    /**
+     * The bucket is private, so the file is opened through a signed URL that
+     * lives five minutes. Nothing is stored on the record but the object path.
+     */
+    const handleOpenSourceMedia = async (path: string) => {
+        setSourceMediaError(null);
+        const { data, error: signError } = await supabase.storage
+            .from('spray-sources')
+            .createSignedUrl(path, 300);
+        if (signError || !data?.signedUrl) {
+            setSourceMediaError(
+                signError?.message || 'The original could not be opened. It may have been removed.'
+            );
+            return;
+        }
+        window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
     };
 
     const handleRecordFromCalculator = (payload: CalculatorRecordPayload) => {
@@ -494,6 +517,23 @@ export default function PesticidePage() {
         if (Number.isNaN(date.getTime())) return value;
         return date.toLocaleString('en-US', { timeZone: 'America/Boise' });
     };
+
+    /**
+     * Confirmation lines name a staff member. Staff.id arrives as a string while
+     * the column is an integer, so the map carries both keys.
+     */
+    const staffById = useMemo(() => {
+        const map = new Map<number | string, { name?: string }>();
+        for (const member of staffMembers) {
+            map.set(member.id, { name: member.name });
+            map.set(Number(member.id), { name: member.name });
+        }
+        return map;
+    }, [staffMembers]);
+
+    const selectedConfirmation = selectedApplication
+        ? confirmationLine(selectedApplication, staffById)
+        : null;
 
     const selectedProducts = selectedApplication?.products ?? [];
     const longestRei = selectedApplication
@@ -1136,6 +1176,47 @@ export default function PesticidePage() {
                                     </label>
                                     <p className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap">
                                         {selectedApplication.worker_protection_requirements}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Every record says where it came from: "Typed" for the form,
+                            "Old Tom, from a photo" and friends for Tom, and
+                            "Before source tracking." for anything older. */}
+                        <div className="border-t border-border-color pt-4">
+                            <h4 className="text-xs font-heading font-black uppercase tracking-wider text-text-secondary mb-3">
+                                Where this record came from
+                            </h4>
+                            <p className="text-sm text-text-primary">
+                                {entrySourceLabel(selectedApplication.entry_source)}
+                            </p>
+                            {selectedConfirmation && (
+                                <p className="text-xs text-text-secondary mt-1">
+                                    {selectedConfirmation}
+                                </p>
+                            )}
+                            {isTomSource(selectedApplication.entry_source) &&
+                                selectedApplication.source_media_path && (
+                                    <button
+                                        onClick={() =>
+                                            handleOpenSourceMedia(
+                                                selectedApplication.source_media_path as string
+                                            )
+                                        }
+                                        className="mt-3 bg-panel-white border border-border-color text-text-primary px-4 py-2 shadow-sm font-heading font-black hover:bg-dashboard-bg transition-all text-[0.65rem] uppercase tracking-[0.15em]"
+                                    >
+                                        View original
+                                    </button>
+                                )}
+                            {sourceMediaError && (
+                                <p className="text-xs text-red-700 mt-2">{sourceMediaError}</p>
+                            )}
+                            {selectedApplication.source_transcript && (
+                                <div className="mt-3">
+                                    <label className={detailLabelClasses}>Transcript</label>
+                                    <p className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap">
+                                        {selectedApplication.source_transcript}
                                     </p>
                                 </div>
                             )}
