@@ -11,7 +11,7 @@ Resolve before insert. Prefer `GET chemical_products` and match case-insensitive
 | tribune | Tribune | HERBICIDE | 16 | Diquat burn-down |
 | glyphosate, roundup (generic) | Glyphosate | HERBICIDE | 15 | Brand/EPA from jug when available |
 | 007, spray-007, surfpack | Spray-007 (SurfPack) | SURFACTANT | 10 | |
-| DURAPHITE, Duraphite, Durashite (misread) | DuraPhite 12 | FERTILIZER | 20 | Simplot K+Mn phosphite 0-0-12; was mislogged as DuraShield 2026-08-04 |
+| DURAPHITE, Duraphite, Durashite (misread), DURA?ITE (half-legible) | DuraPhite 12 | FERTILIZER | 20 | Simplot K+Mn phosphite 0-0-12; was mislogged as DuraShield 2026-08-04. `ilike.*dura*` plus the row's own `notes` resolves it — do not re-ask the user for a word the library already documents |
 | KNO3, KNO₃, potassium nitrate | Multi-K GG | FERTILIZER | 6 | Haifa 13-0-46 |
 | urea, prilled urea | 46-0-0 Prilled Nitrogen | FERTILIZER | 7 | |
 | Rapture | Rapture | OTHER | 21 | Brand/type TBD from bag |

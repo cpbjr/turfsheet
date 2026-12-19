@@ -218,6 +218,16 @@ GET pesticide_application_products?application_id=eq.<uuid>&select=id,line_numbe
 ```
 Confirm the header, every line, and that `entry_source`, `confirmed_by_staff_id`, `confirmed_at` and `worker_protection_exchange = false` are what the card said. Do not trust `updated_at` alone (may not bump on PATCH).
 
+## Credential failures (401 on every request)
+
+Symptom: every table and RPC request is refused with a message saying the legacy keys are disabled and to use the project's current publishable and secret keys. The stored value is a legacy service-role JWT; the project has moved on.
+
+- **The publishable value is not a substitute.** `turfsheet` refuses it with `42501 permission denied`, and the `public` profile answers `PGRST205` — so it cannot read the product library or call `log_tom_application`.
+- **An existing secret value cannot be read back.** The Management API (`GET /v1/projects/<ref>/api-keys`) lists keys but masks the secret. So the secret must come from the user's dashboard or be regenerated, and that swap is the user's decision: propose it, wait, and never mint credentials on your own initiative.
+- With the current secret stored as `SUPABASE_SERVICE_KEY`, everything else in this document applies unchanged — no code change, just the env value.
+- Three failures look identical at a glance: a retired key (401 plus the legacy message), a missing grant (`42501`), and a missing schema profile (`PGRST205` / `PGRST202`). Always print `e.read()` before touching the payload.
+- Do not report this as "the database is down" or "the table is missing": the deployed app authenticates its own users and can be perfectly healthy while agent REST is locked out.
+
 ## Known failure
 - **PGRST102** `All object keys must match` — array elements had different key sets. Fix: identical keys or single-row inserts. This is a table-insert problem (library, templates), not an RPC one.
 - **Ops look missing in UI** — on a pre-2026-08-10 row, often only one of N mix rows was patched. Re-GET siblings before debugging the form.

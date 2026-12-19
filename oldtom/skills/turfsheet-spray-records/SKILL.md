@@ -1,7 +1,7 @@
 ---
 name: turfsheet-spray-records
 description: Import Banbury spray mixes and pesticide applications into TurfSheet from notebook photos, labels, or verbal reports — chemical_products, spray_mix_templates, pesticide_applications via Supabase REST.
-version: 1.4.1
+version: 1.5.2
 author: Old Tom Morris
 license: MIT
 metadata:
@@ -35,7 +35,7 @@ Do **not** use for pure rate math without DB write (use `chemical-application-ca
 
 ### 1. Confirm every product is in `chemical_products`
 - Vision-transcribe brand/product name, formulation, EPA Reg. # if readable, type clues.
-- `GET chemical_products?select=id,name,type,active_ingredient,manufacturer,...` — live column is **not** `epa_reg_number` (`42703`). Probe `select=*` or known columns first.
+- `GET chemical_products?select=id,name,type,active_ingredient,manufacturer,...` — the library's EPA column is **`epa_registration`**. `epa_registration_number` is the **line** table's column, and `epa_reg_number` exists on neither: asking the library for either of those returns `42703` and looks like a missing table. Probe `select=*&limit=1` once when unsure, then select real columns.
 - Resolve aliases (`references/product-name-aliases.md`); prefer existing rows over duplicates.
 - **In DB:** state match (id + catalog name) for each product.
 - **Not in DB:**
@@ -100,7 +100,7 @@ Reply YES to save, or tell me what to fix.
 ```
 
 ### The pending file
-Write the draft to `~/.hermes/course-docs/pending-sprays/<chat_id>-<message_id>.json` before sending the card. The conversation resets daily at 4 AM and after 24 idle hours. The file does not. Delete it once the record saves. When a "yes" arrives with no card in context, read the newest pending file for that sender and confirm against that.
+Write the draft to `~/.hermes/course-docs/pending-sprays/<chat_id>-<message_id>.json` before sending the card — and when the inbound message id is not in context, use `<chat_id>-<ISO timestamp>.json`. Recovery is by the newest file for that sender, so the name only has to sort by time. The conversation resets daily at 4 AM and after 24 idle hours. The file does not. Delete it once the record saves. When a "yes" arrives with no card in context, read the newest pending file for that sender and confirm against that.
 
 ### Whose spray it is (2026-12-18)
 
@@ -155,11 +155,13 @@ A crew member who sprays a job sends it, gets the card, and confirms it themselv
   - `Prefer: return=representation` on writes
 - Path: `{SUPABASE_URL}/rest/v1/<table>`
 
+If REST is refusing on auth, say so plainly and keep going with the transcription and mix order — never dress a blocked lookup up as an empty library or a missing table. Diagnosis and the swap decision: `references/supabase-rest-spray-import.md` → Credential failures.
+
 See `references/supabase-rest-spray-import.md` for working request patterns and PGRST pitfalls.
 See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 
 ## Workflow
-1. **Transcribe** the source (vision on photo). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit.
+1. **Transcribe** the source (vision on photo). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit. **Cross-check the numbers before they go any further:** `tank gal ÷ carrier gal/A` = acres covered, and `rate/A × acres` should land on the qty-per-tank figure (300 gal ÷ 40 gal/A = 7.5 A; 1.2 gal/A × 7.5 = 9 gal, written as 10 — consistent). Figures that agree with each other were read right; a mismatch means a misread digit, so re-read the page before asking the user anything.
 2. **Lookup, one call.** Run `python3 ~/.hermes/skills/golf-operations/turfsheet-spray-records/scripts/spray_lookup.py --area "<area>"` once per turn. Use its output for product matching (`library`), the sender's staff match and the superintendent (`staff`), recent mixes and "same mix as yesterday" (`recent_applications`), templates (`templates`) and current weather (`weather`). Do not run separate GETs for those. Add `--no-weather` when the job is not being logged now. A field-clock correction still fetches Open-Meteo hourly for that hour, as step 5 says.
 3. **Upsert library** — add missing products one-at-a-time with shared key sets; mark notes “Brand/EPA TBD from label” when unknown. Match near-names and **spoken aliases** (see Product name aliases below and `references/product-name-aliases.md`). Prefer existing catalog rows over duplicates. Any staff member with a Telegram ID on their record can add a row; a sender with no staff match cannot, so ask them to have Christopher attach their Telegram ID.
 3b. **Print mix order** — numbered tank-add sequence for every product in the photo/mix (see Spray photo checklist §2). Do this even when not importing a full application yet.
@@ -200,6 +202,10 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 - Glyphosate = non-selective HERBICIDE; brand/EPA from jug
 - `TEES (THU)` + qty/300 + `SPRAY @ 40 gal/A` + verbal “tees and approaches” → area `Tees + Approaches`, tank 300 gal, carrier 40 gal/A; leave `total_amount_used` blank until tanks known. FeSO4 → Extreme Green 20 unless they name another iron. Notebook “Tebuconazole” → add/upgrade **Quali-Pro Tebuconazole 3.6F** when the jug arrives — do not create a second generic row.
 - Dry ferts (FeSO4, KNO3) before **F** flowables (Tebuconazole 3.6F) before Rely III; label beats W-A-L-E-S.
+- **Illegible product name:** crop that word out of the photo and upscale it — `PIL` crop, greyscale, `resize(..., Image.LANCZOS)` at 5–6× — and read it again there before going to the user. If it is still not certain, ask them to name it. Never put a guessed name on a card, in `p_lines`, or in a library row: a wrong name is a wrong compliance record.
+- **Search the library by the readable fragment before you ask.** `GET chemical_products?select=id,name,notes&name=ilike.*<fragment>*` — a short prefix such as `dura*`, `rapt*` or `*phite*` matches the row even when several letters are lost to handwriting. The library `notes` frequently record prior misreads of the same word, which is what settles which row the page means. Ask only when the fragment matches nothing plausible or several rows equally well.
+- **Page edges are not part of the mix.** A notebook photo usually catches the row above (page rolled over at the top) and the facing page's margin. A cut-off row repeating the last product, or marginal notes on the adjoining page (e.g. a different product/fungicide note), is not an extra line. Count only the rows under this page's `PRODUCT / RATE / QTY` headers, and say so when reporting.
+- **`SPRAY @ 40 gal/A` + a `QTY/300 gal` column** is a 300 gal tank at 40 gal/A carrier = 7.5 acres per tank. The qty column is per **full tank**, so it feeds `amount_per_tank`; `total_amount_used` stays blank until tanks applied are known.
 
 ## Verbal granular / pond patterns (Banbury)
 - Example: “spread 17 lbs of citrine along pond 10” → log **Cutrine Plus Granular**, `method=granular`, `total_amount_used=17 lbs`, `area_applied=Pond 10`, date = course-local today unless stated otherwise
@@ -257,6 +263,8 @@ Full list: `references/product-name-aliases.md` — extend when new speech/spell
 25. **EPA Reg vs Est vs lot** — store Reg. No. on catalog/lines. Est. No. is plant, not registration. Unlabeled numeric print on a bag is not `epa_lot_number`.
 26. **SePRO pond bags** — Cutrine Plus Granular is 67690-94 (ethanolamine); SeClear G is 67690-72 (sulfate). Spoken “Secor+” → SeClear G. Do not merge them because both bags mention Cutrine or SePRO.
 27. **Do not POST the tables for a new spray record** — a direct `pesticide_applications` POST skips the confirm and the REI check, and a failure halfway through leaves a header the 2-year retention trigger will not let you delete. `log_tom_application` exists for exactly this. Direct table POSTs are for library rows and templates only.
+28. **When the database refuses agent access, that is a setup problem, not an empty library** — read the error body, name the blocker and its fix, and keep delivering the field work (transcription, mix order). Never present a blocked lookup as "no products found" or "table missing", and never fall back to the read-only public values: `turfsheet` refuses them. See the reference's Credential failures section.
+29. **A photo with no date, no applicator and a vague area cannot become a card** — ask for the missing facts in one batch (date, applicator name, which fairways/holes, any illegible product names) and hold the card until they land. Do not draft with a guessed operator, and do not write a pending file for a draft that cannot be confirmed.
 
 ## Verify log accuracy (screenshot / “prove it”)
 
