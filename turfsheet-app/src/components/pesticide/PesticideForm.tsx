@@ -14,7 +14,7 @@ import type { WeatherData } from '../../types/weather';
 import SelectWithOther from '../ui/SelectWithOther';
 import { METHOD_OPTIONS, EQUIPMENT_OPTIONS } from '../../lib/pesticideOptions';
 import { blankProductLine, reconcileMethods } from '../../lib/pesticideApplication';
-import { eventToDraft } from '../../lib/pesticideData';
+import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
 import { sameId } from '../../lib/utils';
 import ProductLineFields from './ProductLineFields';
 
@@ -133,7 +133,18 @@ export default function PesticideForm({
 
     const fetchWeather = async () => {
         try {
-            const data: WeatherData = await getCurrentWeather();
+            // The course carries the coordinates and the timezone now. With no
+            // coordinates there is nothing honest to fetch, so the weather fields
+            // stay empty for the user to fill in by hand.
+            const course = await fetchCourseSettings();
+            if (!course || course.latitude == null || course.longitude == null) {
+                return;
+            }
+            const data: WeatherData = await getCurrentWeather(
+                course.latitude,
+                course.longitude,
+                course.timezone
+            );
             const tempF = Math.round((data.current.temperature_2m * 9) / 5 + 32);
             const windMph = Math.round(data.current.wind_speed_10m);
             const windDir = degreesToCardinal(data.current.wind_direction_10m);

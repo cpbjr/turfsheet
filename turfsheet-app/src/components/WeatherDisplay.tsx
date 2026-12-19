@@ -1,19 +1,32 @@
 import { useState, useEffect } from 'react';
 import { Sun, Cloud, CloudRain, Droplets, Wind } from 'lucide-react';
 import type { WeatherData } from '../types/weather';
-import { getCurrentWeather } from '../services/weather';
+import { getCurrentWeather, NO_COORDINATES_MESSAGE } from '../services/weather';
+import { fetchCourseSettings } from '../lib/pesticideData';
 
 export default function WeatherDisplay() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [noCoordinates, setNoCoordinates] = useState(false);
 
   useEffect(() => {
     const fetchWeather = async () => {
       try {
         setLoading(true);
         setError(null);
-        const data = await getCurrentWeather();
+        setNoCoordinates(false);
+        // Coordinates and timezone are the course's, not a constant in weather.ts.
+        const course = await fetchCourseSettings();
+        if (!course || course.latitude == null || course.longitude == null) {
+          setNoCoordinates(true);
+          return;
+        }
+        const data = await getCurrentWeather(
+          course.latitude,
+          course.longitude,
+          course.timezone
+        );
         setWeather(data);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch weather');
@@ -33,6 +46,20 @@ export default function WeatherDisplay() {
           <div className="text-center">
             <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-turf-green"></div>
             <p className="text-xs text-text-secondary mt-2">Loading weather...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (noCoordinates) {
+    return (
+      <div className="bg-white rounded shadow p-4 border border-border-color">
+        <div className="flex items-center justify-center h-32">
+          <div className="text-center">
+            <p className="text-xs text-text-secondary font-semibold">
+              {NO_COORDINATES_MESSAGE}
+            </p>
           </div>
         </div>
       </div>

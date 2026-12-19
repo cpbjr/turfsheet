@@ -7,6 +7,7 @@ import type { DaySchedule } from '../components/staff/ScheduleForm';
 import StaffForm from '../components/staff/StaffForm';
 import type { StaffFormData } from '../components/staff/StaffForm';
 import { supabase } from '../lib/supabase';
+import { duplicateLoginEmailMessage } from '../lib/courseSettings';
 import type { Staff } from '../types';
 
 /** Lower = higher on the list. Matches golf-course hierarchy. */
@@ -87,13 +88,50 @@ export default function StaffPage() {
         setIsEditStaffModalOpen(true);
     };
 
+    /**
+     * The login email as the database stores it: trimmed, lower-cased, and null
+     * when empty. The unique index is on lower(login_email), so this is the
+     * value a duplicate will collide with.
+     */
+    const normalizeLoginEmail = (value: string | null | undefined): string | null => {
+        const text = (value ?? '').trim().toLowerCase();
+        return text === '' ? null : text;
+    };
+
+    /**
+     * A failed staff save, in plain words. A `23505` on the staff row is the
+     * unique index on lower(login_email), so the other row is looked up and
+     * named rather than guessing.
+     */
+    const staffSaveErrorMessage = async (
+        error: unknown,
+        loginEmail: string | null
+    ): Promise<string> => {
+        const code = (error as { code?: string } | null)?.code;
+        if (code === '23505' && loginEmail) {
+            const { data } = await supabase
+                .from('staff')
+                .select('name')
+                .ilike('login_email', loginEmail)
+                .maybeSingle();
+            const holder = (data as { name?: string } | null)?.name;
+            if (holder) return duplicateLoginEmailMessage(holder);
+            return 'That login email is already used by another staff member.';
+        }
+        return error instanceof Error ? error.message : 'Failed to save staff member';
+    };
+
     const handleUpdateStaff = async (formData: StaffFormData) => {
         if (!staffToEdit) return;
+        const payload = {
+            ...formData,
+            login_email: normalizeLoginEmail(formData.login_email),
+        };
         try {
             setError(null);
             const { data, error: updateError } = await supabase
                 .from('staff')
-                .update(formData)
+                .update(payload)
                 .eq('id', staffToEdit.id)
                 .select();
 
@@ -105,8 +143,7 @@ export default function StaffPage() {
             setIsEditStaffModalOpen(false);
             setStaffToEdit(null);
         } catch (err) {
-            const message = err instanceof Error ? err.message : 'Failed to update staff member';
-            setError(message);
+            setError(await staffSaveErrorMessage(err, payload.login_email));
             console.error('Error updating staff member:', err);
         }
     };
@@ -173,22 +210,23 @@ export default function StaffPage() {
     };
 
     const handleSaveStaff = async (formData: StaffFormData) => {
+        const payload = {
+            ...formData,
+            login_email: normalizeLoginEmail(formData.login_email),
+        };
         try {
             setError(null);
-            console.log('Inserting staff member:', formData);
             const { data, error: insertError } = await supabase
                 .from('staff')
-                .insert([formData])
+                .insert([payload])
                 .select();
 
             if (insertError) throw insertError;
 
-            console.log('Staff member created successfully:', data);
             setStaffMembers(sortStaffList([...staffMembers, ...(data || [])]));
             setIsAddStaffModalOpen(false);
         } catch (err) {
-            const message = err instanceof Error ? err.message : 'Failed to create staff member';
-            setError(message);
+            setError(await staffSaveErrorMessage(err, payload.login_email));
             console.error('Error creating staff member:', err);
         }
     };
@@ -241,10 +279,11 @@ export default function StaffPage() {
             </div>
 
             {/* List Header */}
-            <div className="grid grid-cols-[2fr_1fr_1.5fr_1.5fr_1fr_2fr_auto] items-center gap-4 px-6 py-3 bg-turf-green border-x border-t border-turf-green/20 shadow-sm">
+            <div className="grid grid-cols-[2fr_1fr_1.5fr_1.5fr_1.5fr_1fr_2fr_auto] items-center gap-4 px-6 py-3 bg-turf-green border-x border-t border-turf-green/20 shadow-sm">
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Name</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Role</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Telephone</span>
+                <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Login Email</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Telegram ID</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Schedule</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Notes</span>
@@ -272,6 +311,7 @@ export default function StaffPage() {
                                 name={staff.name}
                                 telephone={staff.telephone}
                                 telegramId={staff.telegram_id}
+                                loginEmail={staff.login_email}
                                 notes={staff.notes}
                                 onManageSchedule={() => handleManageSchedule(staff)}
                                 onEdit={() => handleEditStaff(staff)}

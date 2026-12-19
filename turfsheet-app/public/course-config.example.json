@@ -1,0 +1,4 @@
+{
+  "supabaseUrl": "https://your-course.supabase.co",
+  "supabasePublishableKey": "sb_publishable_REPLACE_ME_not_a_real_key"
+}

@@ -59,6 +59,11 @@ export interface Staff {
   telegram_id: string;
   /** Idaho applicator license; autofills the log per IDAPA 02.03.03.101.01(m). */
   applicator_license?: string;
+  /**
+   * The GoTrue login this staff row belongs to. Lower-cased on save.
+   * turfsheet.current_staff_id() matches it against the JWT email.
+   */
+  login_email?: string | null;
   notes?: string;
   created_at: string;
   updated_at: string;
@@ -353,6 +358,14 @@ export interface CourseSettings {
   legal_description?: string;
   latitude?: number;
   longitude?: number;
+  /** IANA zone, used for the weather request and the end-of-day nudge. */
+  timezone?: string;
+  /** Years a spray record is kept. Floored at 2, and at the state minimum. */
+  retention_years?: number;
+  /** Local time the end-of-day nudge fires, as HH:MM(:SS). */
+  eod_nudge_time?: string;
+  /** Default sprayer, nozzle and similar text, as a plain key/value object. */
+  equipment_defaults?: Record<string, string>;
   created_at: string;
   updated_at: string;
 }

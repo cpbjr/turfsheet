@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# The runtime course config holds this course's Supabase URL and publishable
+# key. One file per deploy, never in git. See public/course-config.example.json.
+public/course-config.json
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -7,13 +7,22 @@ export interface StaffFormData {
     telegram_id: string;
     /** Autofills the pesticide log per IDAPA 02.03.03.101.01(m). */
     applicator_license: string;
+    /**
+     * The GoTrue login for this person. Lower-cased and trimmed on save, and
+     * empty saves as null. turfsheet.current_staff_id() matches it against the
+     * signed-in email.
+     */
+    login_email: string;
     notes: string;
 }
 
 interface StaffFormProps {
     onSubmit: (data: StaffFormData) => void;
     onCancel: () => void;
-    initialData?: Partial<StaffFormData>;
+    /** A Staff row, whose login_email may be null, maps in here. */
+    initialData?: Partial<Omit<StaffFormData, 'login_email'>> & {
+        login_email?: string | null;
+    };
 }
 
 export default function StaffForm({ onSubmit, onCancel, initialData }: StaffFormProps) {
@@ -23,6 +32,7 @@ export default function StaffForm({ onSubmit, onCancel, initialData }: StaffForm
         telephone: initialData?.telephone ?? '',
         telegram_id: initialData?.telegram_id ?? '',
         applicator_license: initialData?.applicator_license ?? '',
+        login_email: initialData?.login_email ?? '',
         notes: initialData?.notes ?? ''
     });
 
@@ -88,6 +98,23 @@ export default function StaffForm({ onSubmit, onCancel, initialData }: StaffForm
                         onChange={(e) => setFormData({ ...formData, telegram_id: e.target.value })}
                     />
                 </div>
+            </div>
+
+            <div>
+                <label className={labelClasses}>Login Email</label>
+                <input
+                    type="email"
+                    className={inputClasses}
+                    placeholder="e.g. dale.prenner@example.test"
+                    value={formData.login_email}
+                    onChange={(e) =>
+                        setFormData({ ...formData, login_email: e.target.value })
+                    }
+                />
+                <p className="mt-1 text-[0.65rem] text-text-secondary font-sans">
+                    The address this person signs in with. It links the login to this staff row,
+                    so their name fills the applicator field. Leave blank if they do not sign in.
+                </p>
             </div>
 
             <div>

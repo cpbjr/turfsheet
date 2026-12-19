@@ -1,13 +1,38 @@
 import { useState, useEffect } from 'react';
-import { getCurrentWeather } from '../services/weather';
+import { getCurrentWeather, NO_COORDINATES_MESSAGE } from '../services/weather';
+import { fetchCourseSettings } from '../lib/pesticideData';
 import type { WeatherData } from '../types/weather';
 
 export function CompactWeather() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [noCoordinates, setNoCoordinates] = useState(false);
 
   useEffect(() => {
-    getCurrentWeather().then(setWeather).catch(console.error);
+    const load = async () => {
+      try {
+        const course = await fetchCourseSettings();
+        if (!course || course.latitude == null || course.longitude == null) {
+          setNoCoordinates(true);
+          return;
+        }
+        const data = await getCurrentWeather(
+          course.latitude,
+          course.longitude,
+          course.timezone
+        );
+        setWeather(data);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    load();
   }, []);
+
+  if (noCoordinates) {
+    return (
+      <div className="text-xs font-sans text-text-secondary">{NO_COORDINATES_MESSAGE}</div>
+    );
+  }
 
   if (!weather) return null;
 

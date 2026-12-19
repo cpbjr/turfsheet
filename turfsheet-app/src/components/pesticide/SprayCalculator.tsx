@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Calculator, FlaskConical, AlertTriangle, Wind, Thermometer, CloudRain, Droplets, Compass, RefreshCw, ClipboardList, Printer, Save, Plus, FolderOpen } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { fetchCourseSettings } from '../../lib/pesticideData';
 import { getCurrentWeather } from '../../services/weather';
 import type { CalculatorRecordPayload, ChemicalProduct, SprayMixTemplate } from '../../types';
 import type { WeatherData } from '../../types/weather';
@@ -70,7 +71,17 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
 
     const fetchWeather = async () => {
         try {
-            const data: WeatherData = await getCurrentWeather();
+            // Coordinates and timezone come from the course settings. No
+            // coordinates means no request: conditions stay for the user.
+            const course = await fetchCourseSettings();
+            if (!course || course.latitude == null || course.longitude == null) {
+                return;
+            }
+            const data: WeatherData = await getCurrentWeather(
+                course.latitude,
+                course.longitude,
+                course.timezone
+            );
             setConditions({
                 temp_f: Math.round(data.current.temperature_2m * 9 / 5 + 32),
                 wind_mph: Math.round(data.current.wind_speed_10m),

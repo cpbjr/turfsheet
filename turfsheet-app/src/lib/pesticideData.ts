@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { fetchAllPages } from './pesticidePaging';
 import { toEventRow, toProductRow } from './pesticideApplication';
+import type { CourseSettingsUpdate } from './courseSettings';
 import type { PesticideAuditRow } from './auditDiff';
 import type {
   CourseSettings,
@@ -23,6 +24,48 @@ export async function fetchCourseSettings(): Promise<CourseSettings | null> {
     .maybeSingle();
   if (error) throw error;
   return data ?? null;
+}
+
+/**
+ * The state's minimum retention, from turfsheet.state_rules. Null when the
+ * state is not in the table (or there is none), which leaves the schema floor
+ * of 2 years as the only limit.
+ */
+export async function fetchStateRetentionMinimum(
+  state?: string | null
+): Promise<number | null> {
+  const code = (state ?? '').trim().toUpperCase();
+  if (code === '') return null;
+
+  const { data, error } = await supabase
+    .from('state_rules')
+    .select('retention_min_years')
+    .eq('state', code)
+    .maybeSingle();
+  if (error) throw error;
+
+  const years = (data as { retention_min_years?: number } | null)?.retention_min_years;
+  return typeof years === 'number' ? years : null;
+}
+
+/**
+ * Save the singleton course row (id 1) and read it back.
+ *
+ * The retention floor is enforced twice: the validator refuses before the call,
+ * and the table's trigger refuses the write. A duplicate or invalid value
+ * therefore never lands, and the caller shows the plain message.
+ */
+export async function saveCourseSettings(
+  update: CourseSettingsUpdate
+): Promise<CourseSettings> {
+  const { data, error } = await supabase
+    .from('course_settings')
+    .update(update)
+    .eq('id', 1)
+    .select()
+    .single();
+  if (error) throw error;
+  return data as CourseSettings;
 }
 
 /** Nested select: one event row + ordered product lines. */

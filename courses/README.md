@@ -20,6 +20,65 @@ Then check it still matches the baseline:
 bash scripts/course/verify-baseline.sh
 ```
 
+After card 0b the demo is intentionally ahead of the baseline, so that script no
+longer compares the demo to the baseline. It builds a throwaway database inside
+the same Postgres, applies only the baseline to it, dumps that, and compares the
+dump to the baseline. The scratch database is dropped on exit, including on
+failure. The checks for the objects outside the `turfsheet` schema (extensions,
+buckets, storage policies) still run against the real demo database, and a final
+check confirms the demo's runner ledger holds exactly the migration files above
+the baseline.
+
+## The app's runtime config
+
+The app reads its Supabase URL and publishable key from `course-config.json`
+beside the built `index.html`, at run time. One build, one file per deploy.
+
+```bash
+cp turfsheet-app/public/course-config.example.json turfsheet-app/public/course-config.json
+# then put the course's real URL and publishable key in that file
+```
+
+- `turfsheet-app/public/course-config.example.json` is committed and holds
+  placeholder values.
+- `turfsheet-app/public/course-config.json` is git-ignored. Never commit it.
+- A missing file, a body that is not JSON, or a bad field renders a plain error
+  page that names `course-config.json`. The app mounts nothing else.
+- No `VITE_SUPABASE_*` variable is read anywhere: `src/lib/supabase.ts` exports
+  `initSupabase(config)` and the live `supabase` binding, and `src/main.tsx`
+  fetches and validates the file before it imports the app.
+- The Google Maps key is still a build-time env var. It is not a course
+  credential.
+
+## Migrations above the baseline
+
+| File | What it adds |
+|---|---|
+| `20261220000100_noop_runner_test.sql` | Proves the runner and the ledger: a comment change only |
+| `20261220100000_course_settings_logins_retention_rules.sql` | `state_rules`, `state_record_elements`, `state_license_terms` with the Idaho rows, the new `course_settings` columns and their state retention trigger, `staff.login_email` with `current_staff_id()`, and `enforce_pesticide_retention()` reading `retention_years` from the setting |
+
+Its undo is `supabase/rollback/20261220100000_course_settings_logins_retention_rules.down.sql`,
+run by hand, one statement set at a time.
+
+## SQL tests for the retention and login rules
+
+```bash
+bash scripts/course/test-0b-sql.sh
+```
+
+- Runs against the demo database, every case inside a transaction that ends in
+  `ROLLBACK`, so the demo is unchanged afterwards. It prints the row counts of
+  `course_settings`, `staff` and `pesticide_applications` before and after and
+  fails if they differ.
+- Cases: the Idaho state rows read back, `retention_years` below 2 or below the
+  state minimum is refused, the delete trigger follows the setting, staff with
+  no login email are fine but duplicates are refused, `current_staff_id()`
+  resolves each demo login and returns null for an unknown email, and `anon` can
+  neither read nor write the state tables.
+- `DB_NAME=<database>` runs the same cases against another database in the demo
+  Postgres. Used once to show them failing against a baseline-only database,
+  where none of these objects exist.
+
 ## Where things live
 
 | Path | What it is |
@@ -30,9 +89,10 @@ bash scripts/course/verify-baseline.sh
 | `courses/demo/seed/` | Demo data, plus `chemical_products.csv` |
 | `courses/registry.json` | Every course the tooling knows: host, port, database, user, kind |
 | `scripts/course/build-demo.sh` | Build the demo from scratch |
-| `scripts/course/verify-baseline.sh` | Prove a built database still matches the baseline |
+| `scripts/course/verify-baseline.sh` | Prove the baseline still reproduces the schema, in a scratch database |
 | `scripts/course/migrate.py` | Apply one migration file to one course |
 | `scripts/course/test_migrate.py` | Unit tests for the runner, no database needed |
+| `scripts/course/test-0b-sql.sh` | The retention, login and state-rule SQL cases |
 
 ## The course registry
 

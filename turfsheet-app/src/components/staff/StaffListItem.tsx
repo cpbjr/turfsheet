@@ -5,14 +5,15 @@ interface StaffListItemProps {
     name: string;
     telephone: string;
     telegramId: string;
+    loginEmail?: string | null;
     onManageSchedule: () => void;
     onEdit: () => void;
     notes?: string | null;
 }
 
-export default function StaffListItem({ role, name, telephone, telegramId, onManageSchedule, onEdit, notes }: StaffListItemProps) {
+export default function StaffListItem({ role, name, telephone, telegramId, loginEmail, onManageSchedule, onEdit, notes }: StaffListItemProps) {
     return (
-        <div className="grid grid-cols-[2fr_1fr_1.5fr_1.5fr_1fr_2fr_auto] items-center gap-4 px-6 py-4 bg-panel-white border border-border-color hover:border-turf-green transition-all duration-200 group">
+        <div className="grid grid-cols-[2fr_1fr_1.5fr_1.5fr_1.5fr_1fr_2fr_auto] items-center gap-4 px-6 py-4 bg-panel-white border border-border-color hover:border-turf-green transition-all duration-200 group">
             {/* Name */}
             <div className="text-sm font-sans font-bold text-text-primary">
                 {name}
@@ -26,6 +27,11 @@ export default function StaffListItem({ role, name, telephone, telegramId, onMan
             {/* Telephone */}
             <div className="text-xs font-sans text-text-secondary">
                 {telephone}
+            </div>
+
+            {/* Login Email */}
+            <div className="text-xs font-sans text-text-secondary truncate" title={loginEmail ?? undefined}>
+                {loginEmail || '—'}
             </div>
 
             {/* Telegram ID */}

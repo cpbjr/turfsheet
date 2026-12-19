@@ -229,6 +229,12 @@ for seed_file in "$SEED_DIR"/*.sql; do
   run_psql_file "/seed/$(basename "$seed_file")" >/dev/null
 done
 
+# PostgREST loaded its schema cache before the migrations ran, and the DDL
+# watch trigger does not fire for these superuser-applied files. Without this
+# the app gets "Could not find the table ... in the schema cache".
+say "      telling PostgREST to reload its schema cache"
+run_psql "NOTIFY pgrst, 'reload schema';" "tuples" >/dev/null
+
 # --------------------------------------------------------------------------
 # 7. Demo logins, one GoTrue user per staff row
 # --------------------------------------------------------------------------
@@ -256,9 +262,13 @@ umask 077
   printf '# staff_id\tname\temail\tpassword\n'
 } > "$USERS_FILE"
 
-while IFS=$'\t' read -r staff_id staff_name local_part; do
+STAFF_ROWS="$(run_psql "SELECT id, name, login_email FROM turfsheet.staff ORDER BY id;" tuples)"
+[ -n "$STAFF_ROWS" ] || die "no staff rows in the seed"
+
+while IFS='|' read -r staff_id staff_name email; do
   [ -n "$staff_id" ] || continue
-  email="${local_part}@example.test"
+  [ -n "$email" ] \
+    || die "staff row $staff_id has no login_email; the seed must set it (card 0b)"
   password="$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=' | tr -d '\n')"
   payload="$(printf '{"email":"%s","password":"%s","email_confirm":true}' "$email" "$password")"
   code="$(curl -sS -o /dev/null -w '%{http_code}' \
@@ -269,16 +279,10 @@ while IFS=$'\t' read -r staff_id staff_name local_part; do
     --data-binary "$payload")"
   [ "$code" = "200" ] || [ "$code" = "201" ] \
     || die "GoTrue refused the demo user $email (HTTP $code)"
-  printf '%s\t%s\t%s\t%s\n' "$staff_id" "$staff_name" "$email" "$password" >> "$USERS_FILE"
-done <<'STAFF'
-1	Dale Prenner	dale.prenner
-2	Marisol Vega	marisol.vega
-3	Tobias Alder	tobias.alder
-4	Renata Coyle	renata.coyle
-5	Gideon Marsh	gideon.marsh
-6	Priya Ashdown	priya.ashdown
-7	Emmett Doyle	emmett.doyle
-STAFF
+  printf '%s	%s	%s	%s\n' "$staff_id" "$staff_name" "$email" "$password" >> "$USERS_FILE"
+done <<< "$STAFF_ROWS"
+# The email is read from staff.login_email, the column turfsheet.current_staff_id()
+# matches, so a login and its staff row cannot drift apart.
 chmod 600 "$USERS_FILE"
 umask 022
 
