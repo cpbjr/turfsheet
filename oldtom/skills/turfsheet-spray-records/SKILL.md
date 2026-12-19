@@ -1,7 +1,7 @@
 ---
 name: turfsheet-spray-records
 description: Import Banbury spray mixes and pesticide applications into TurfSheet from notebook photos, labels, or verbal reports — chemical_products, spray_mix_templates, pesticide_applications via Supabase REST.
-version: 1.5.3
+version: 1.5.4
 author: Old Tom Morris
 license: MIT
 metadata:
@@ -209,9 +209,11 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 - Tribune = diquat burn-down HERBICIDE (Syngenta); confirm EPA from jug when available
 - Glyphosate = non-selective HERBICIDE; brand/EPA from jug
 - `TEES (THU)` + qty/300 + `SPRAY @ 40 gal/A` + verbal “tees and approaches” → area `Tees + Approaches`, tank 300 gal, carrier 40 gal/A; leave `total_amount_used` blank until tanks known. FeSO4 → Extreme Green 20 unless they name another iron. Notebook “Tebuconazole” → add/upgrade **Quali-Pro Tebuconazole 3.6F** when the jug arrives — do not create a second generic row.
-- Dry ferts (FeSO4, KNO3) before **F** flowables (Tebuconazole 3.6F) before Rely III; label beats W-A-L-E-S.
+- Dry ferts (urea, FeSO4, KNO3, Rapture) before flowables and liquid phosphites (DuraPhite 12) before Rely III; label beats W-A-L-E-S. A `FUNGS`-headed page carrying urea/Rapture/Rely III is the FWYS+APP disease/feed family — drys go in first, Rely III last.
 - **Illegible product name:** read the full photo once first. Crop only the words still unreadable after that look — `PIL` crop, greyscale, `resize(..., Image.LANCZOS)` at 5–6× — and paste every crop into one stacked image in a single `execute_code`. Read that one image with one `vision_analyze`. If a word is still not certain, ask them to name it. Never put a guessed name on a card, in `p_lines`, or in a library row: a wrong name is a wrong compliance record.
 - **Search the library by the readable fragment before you ask.** Search the lookup's `library` rows, `name` and `notes`, case-insensitive. Do not GET `chemical_products` for this. A short piece such as `dura`, `rapt` or `phite` matches the row even when several letters are lost to handwriting. The library `notes` frequently record prior misreads of the same word, which is what settles which row the page means. Ask only when the fragment matches nothing plausible or several rows equally well.
+- **Ambiguous row unit (gal vs qt): settle it against the column header, not by eye.** Crop the row's unit and the `QTY/300 gal` header unit into ONE stacked image and read them side by side (`PIL` crop, greyscale, `resize(..., Image.LANCZOS)` at 6–7×). The notebook `gal` glyph has a descending loop and a tall `l` that reads as `qt` at normal zoom, and the two differ 4× on a compliance record. Matching glyphs plus rate math that lands = use the header's unit; if either check fails, ask.
+- **A job-class word above the table is not an area.** A header like `FUNGS` (or `INSECTS`, `FERT`, `PGR`) says what the mix is *for*, not where it went. Never store it in `area_applied` — area comes from the page header, the sender, or stays blank while you ask.
 - **Page edges are not part of the mix.** A notebook photo usually catches the row above (page rolled over at the top) and the facing page's margin. A cut-off row repeating the last product, or marginal notes on the adjoining page (e.g. a different product/fungicide note), is not an extra line. Count only the rows under this page's `PRODUCT / RATE / QTY` headers, and say so when reporting.
 - **`SPRAY @ 40 gal/A` + a `QTY/300 gal` column** is a 300 gal tank at 40 gal/A carrier = 7.5 acres per tank. The qty column is per **full tank**, so it feeds `amount_per_tank`; `total_amount_used` stays blank until tanks applied are known.
 
@@ -287,7 +289,8 @@ The reply goes to the applicator and carries only the transcription, the library
 26. **SePRO pond bags** — Cutrine Plus Granular is 67690-94 (ethanolamine); SeClear G is 67690-72 (sulfate). Spoken “Secor+” → SeClear G. Do not merge them because both bags mention Cutrine or SePRO.
 27. **Do not POST the tables for a new spray record** — a direct `pesticide_applications` POST skips the confirm and the REI check, and a failure halfway through leaves a header the 2-year retention trigger will not let you delete. `log_tom_application` exists for exactly this. Direct table POSTs are for library rows and templates only.
 28. **When the database refuses agent access, that is a setup problem, not an empty library** — read the error body, name the blocker and its fix, and keep delivering the field work (transcription, mix order). Never present a blocked lookup as "no products found" or "table missing", and never fall back to the read-only public values: `turfsheet` refuses them. See the reference's Credential failures section.
-29. **A photo with no date, no applicator and a vague area cannot become a card** — ask for the missing facts in one batch (date, applicator name, which fairways/holes, any illegible product names) and hold the card until they land. Do not draft with a guessed operator, and do not write a pending file for a draft that cannot be confirmed.
+29. **A photo with no date, no applicator and a vague area cannot become a card** — ask for the missing facts in one batch (date, applicator name, which fairways/holes, any illegible product names) and hold the card until they land. Do not draft with a guessed operator, and do not write a pending file for a draft that cannot be confirmed. Make it one-word answers: propose the area from the page header or the sender ("same `Fairways + Approaches`?"), and take the equipment from Equipment defaults — a proposal in the question, never an assumption in the draft.
+30. **`pesticide_applications` has no `total_gallons` column** — carrier gallons used belong in `area_size` as text (e.g. `~110 gal of 300 gal mix`). Naming a column that does not exist in a `select=` or PATCH returns a bare `HTTP 400 Bad Request` with an empty body, so it reads like a broken table. Probe `GET pesticide_applications?select=*&limit=1` and take the real key list before writing one — the same habit that keeps `epa_reg_number` out of a library query.
 
 ## Verify log accuracy (screenshot / “prove it”)
 
