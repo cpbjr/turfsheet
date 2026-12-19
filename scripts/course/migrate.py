@@ -20,8 +20,8 @@ Rules
 Python standard library only. psql comes from the postgres:17 image, the same
 recipe as the live read-only checks.
 
-Exit codes: 0 success, 1 a migration failed, 2 usage or refusal (no database
-work done).
+Exit codes: 0 success, 1 a migration failed or its file was refused (own
+BEGIN/COMMIT), 2 usage or a refused course (no database work done).
 """
 
 from __future__ import annotations
