@@ -86,7 +86,7 @@ supervisor_license, notes, source_media_path, source_transcript
 
 `worker_protection_exchange` is optional too and **must be sent as `false`** (Q2). Omitting it also stores false, but send it so the payload states the fact.
 
-`confirmed_via` defaults to `telegram` when omitted. Send it explicitly when the confirmation came from the admin path.
+`confirmed_via` defaults to `telegram` when omitted. Send it explicitly when the confirmation came from an admin or superintendent relay.
 
 ### `p_lines` keys
 

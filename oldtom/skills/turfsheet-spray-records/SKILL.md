@@ -39,8 +39,9 @@ Do **not** use for pure rate math without DB write (use `chemical-application-ca
 - Resolve aliases (`references/product-name-aliases.md`); prefer existing rows over duplicates.
 - **In DB:** state match (id + catalog name) for each product.
 - **Not in DB:**
-  - **Admin (Christopher/Darryl) or explicit “add it”:** insert a library row with what the label shows; mark notes `Brand/EPA TBD from label` only for fields you cannot read. Never invent EPA numbers.
-  - **Crew / cannot write / label unreadable:** list missing products and **ask** for name + EPA (or a clearer label photo) so it can be added. Adding a library row is still admin-only. This does not stop a crew member logging the spray itself: they confirm their own card (v1.4.0).
+  - **Any staff member with access may add it.** Access means the sender's Telegram id matches a row in `staff.telegram_id`. Today that is Casey (13), Heath (6) and Christopher (11). Insert the row with what the label shows; mark notes `Brand/EPA TBD from label` only for fields you cannot read. Never invent EPA numbers.
+  - **Label unreadable:** ask for a clearer photo rather than guessing a name or an EPA number.
+  - **Sender has no staff match:** they write nothing, library row included. Ask Christopher to add their Telegram ID to their staff record.
 - Do not skip this step even if the user only wanted a quick ID.
 
 ### 2. Print back **tank mix order** (chemicals in the order they should go in the tank)
@@ -65,7 +66,8 @@ Always reply with a numbered **Mix order** list for the products in the photo/mi
 Transcribe rates/area if visible; offer or perform template + `pesticide_applications` import per Workflow below when they are logging the job (or clearly reporting an application).
 
 ## Authority and caution
-- Christopher (admin) and Darryl: full write OK when they explicitly ask to import/log.
+- **A spray record is only for the person who sprayed it.** A crew member logs their own. Christopher (admin, staff id 11) and the superintendent may log anyone's. See Whose spray it is.
+- **Any staff member with a Telegram ID on their staff record may add a product to the library.** A sender with no staff match writes nothing.
 - **A spray record is never written without a confirm** (v1.4.0). See Confirm before you save, next.
 - Prefer **conservative** writes: transcribe first, state assumptions, leave blanks for operator/weather/lots/total gallons rather than inventing.
 - Never invent EPA numbers, lot numbers, or total product used if not on the source.
@@ -74,10 +76,10 @@ Transcribe rates/area if visible; offer or perform template + `pesticide_applica
 
 Transcribe, match products and do the math exactly as this skill says. Then send a card and wait. Nothing goes into the spray log until the applicator says yes.
 
-**Library rows and `spray_mix_templates` are not spray records.** They are written without a confirm, as before.
+**Library rows and `spray_mix_templates` are not spray records.** They are written without a confirm. A library row needs a staff match, and a template is a recipe, so it follows the library rule.
 
 ### The confirm card
-One card per draft. It lists the date and time, the area, the method, every product with its amount, rate and REI, and the operator (the sender). It names every field left blank. It ends with exactly:
+One card per draft. It lists the date and time, the area, the method, every product with its amount, rate and REI, and the operator (the sender, or the applicator an admin or the superintendent names). It names every field left blank. It ends with exactly:
 
 ```
 Reply YES to save, or tell me what to fix.
@@ -100,11 +102,22 @@ Reply YES to save, or tell me what to fix.
 ### The pending file
 Write the draft to `~/.hermes/course-docs/pending-sprays/<chat_id>-<message_id>.json` before sending the card. The conversation resets daily at 4 AM and after 24 idle hours. The file does not. Delete it once the record saves. When a "yes" arrives with no card in context, read the newest pending file for that sender and confirm against that.
 
+### Whose spray it is (2026-12-18)
+
+Nobody records someone else's spray, except the admin or the superintendent.
+
+- **Your own spray.** A crew member's card always has them as the operator. `operator_id` is the sender's own staff id, and `confirmed_by_staff_id` is the same id.
+- **Someone else's spray, sent by a crew member.** Do not draft it. Reply that only the person who sprayed it, the superintendent, or Christopher can log it.
+- **Admin:** Christopher, staff id 11.
+- **Superintendent:** the staff row whose `role` is exactly `Superintendent`. Today that is Darryl, id 1. Assistant superintendents are not the superintendent, including the two rows whose role is spelled `Superintendant` (Andy 3, Heath 6).
+- **Resolving it is one query:** `GET staff?select=id,name,role&role=eq.Superintendent`. Widening later is that one line, for example `role=in.(Superintendent,Assistant Superintendent)`.
+- **Admin or superintendent relaying:** `operator_id` is the applicator they name, and `confirmed_by_staff_id` is the admin or superintendent who said yes. The card names both.
+- **The named applicator:** look the name up in `staff`. If it matches nobody, or more than one person, ask which one. Never guess, and never save on a guess.
+
 ### Who can say yes (D3)
-- A yes counts only from the person who sent the draft, matched to `staff.telegram_id`, or from Christopher (staff id 11) as admin.
+- A yes counts only from the person who sent the draft, matched to `staff.telegram_id`. An admin or superintendent relaying is the sender of that card, so their yes is the one that counts.
 - A yes from anyone else in a group is ignored. Do not save. Do not argue about it in the thread.
-- No staff row for the sender's Telegram id: do not save. Tell them to ask Christopher to add their Telegram ID to their staff record.
-- Christopher relaying for someone with no Telegram: `operator_id` is the applicator he names, `confirmed_by_staff_id` is Christopher (11). The card and the record say who confirmed.
+- No staff row for the sender's Telegram id: no draft and no save. Tell them to ask Christopher to add their Telegram ID to their staff record.
 
 ### On yes
 1. Upload the photo or voice file to `spray-sources/<yyyy>/<mm>/<uuid>.<ext>` with the service key. Skip the upload when the source was text with no file, and leave `source_media_path` null.
@@ -122,7 +135,7 @@ If the library has no REI for a product, ask for it or ask for a label photo. Ne
 Always send `worker_protection_exchange: false`. Banbury staff spray only their own course, so no exchange under IDAPA 02.03.03.101.01(o) applies, and the record must not claim one. Do not ask about it on the card. This is a Banbury rule: a course that hires an applicator needs it revisited deliberately, not flipped by accident.
 
 ### Crew sprays
-The old "crew cannot write, ask" rule is gone for spray records. A crew member who sends a job gets the card and confirms it themselves, and that yes is what authorises the write. Adding a new product to the library is still an admin job.
+A crew member who sprays a job sends it, gets the card, and confirms it themselves. That yes is what authorises the write, and the card is always them as operator. They cannot log a spray someone else did. They can add a product to the library when the label is not in it.
 
 ## Target tables (schema `turfsheet`)
 | Table | Role |
@@ -148,7 +161,7 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 ## Workflow
 1. **Transcribe** the source (vision on photo). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit.
 2. **Lookup products** — `GET chemical_products?select=id,name,type,...` (**required on every spray photo** — see Spray photo checklist).
-3. **Upsert library** — add missing products one-at-a-time with shared key sets; mark notes “Brand/EPA TBD from label” when unknown. Match near-names and **spoken aliases** (see Product name aliases below and `references/product-name-aliases.md`). Prefer existing catalog rows over duplicates. If you cannot add, **ask** for the product to be included.
+3. **Upsert library** — add missing products one-at-a-time with shared key sets; mark notes “Brand/EPA TBD from label” when unknown. Match near-names and **spoken aliases** (see Product name aliases below and `references/product-name-aliases.md`). Prefer existing catalog rows over duplicates. Any staff member with a Telegram ID on their record can add a row; a sender with no staff match cannot, so ask them to have Christopher attach their Telegram ID.
 3b. **Print mix order** — numbered tank-add sequence for every product in the photo/mix (see Spray photo checklist §2). Do this even when not importing a full application yet.
 4. **Save template** if the mix is reusable — `spray_mix_templates`:
    - `name`, `description`, `tank_size_gal`, `area_sqft` (optional)
