@@ -1,7 +1,7 @@
 ---
 name: turfsheet-spray-records
 description: Import Banbury spray mixes and pesticide applications into TurfSheet from notebook photos, labels, or verbal reports — chemical_products, spray_mix_templates, pesticide_applications via Supabase REST.
-version: 1.4.0
+version: 1.4.1
 author: Old Tom Morris
 license: MIT
 metadata:
@@ -160,7 +160,7 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 
 ## Workflow
 1. **Transcribe** the source (vision on photo). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit.
-2. **Lookup products** — `GET chemical_products?select=id,name,type,...` (**required on every spray photo** — see Spray photo checklist).
+2. **Lookup, one call.** Run `python3 ~/.hermes/skills/golf-operations/turfsheet-spray-records/scripts/spray_lookup.py --area "<area>"` once per turn. Use its output for product matching (`library`), the sender's staff match and the superintendent (`staff`), recent mixes and "same mix as yesterday" (`recent_applications`), templates (`templates`) and current weather (`weather`). Do not run separate GETs for those. Add `--no-weather` when the job is not being logged now. A field-clock correction still fetches Open-Meteo hourly for that hour, as step 5 says.
 3. **Upsert library** — add missing products one-at-a-time with shared key sets; mark notes “Brand/EPA TBD from label” when unknown. Match near-names and **spoken aliases** (see Product name aliases below and `references/product-name-aliases.md`). Prefer existing catalog rows over duplicates. Any staff member with a Telegram ID on their record can add a row; a sender with no staff match cannot, so ask them to have Christopher attach their Telegram ID.
 3b. **Print mix order** — numbered tank-add sequence for every product in the photo/mix (see Spray photo checklist §2). Do this even when not importing a full application yet.
 4. **Save template** if the mix is reusable — `spray_mix_templates`:
