@@ -131,7 +131,7 @@ def main():
 
     load_env()
     base = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY") or ""
+    key = os.environ.get("SUPABASE_SERVICE_KEY") or ""
     if not base or not key:
         sys.exit("SUPABASE_URL and SUPABASE_SERVICE_KEY must be in ~/.hermes/.env")
 
