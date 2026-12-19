@@ -1,7 +1,7 @@
 ---
 name: turfsheet-spray-records
 description: Import Banbury spray mixes and pesticide applications into TurfSheet from notebook photos, labels, or verbal reports — chemical_products, spray_mix_templates, pesticide_applications via Supabase REST.
-version: 1.5.5
+version: 1.5.6
 author: Old Tom Morris
 license: MIT
 metadata:
@@ -69,7 +69,7 @@ Transcribe rates/area if visible; offer or perform template + `pesticide_applica
 - **A spray record is only for the person who sprayed it.** A crew member logs their own. Christopher (admin, staff id 11) and the superintendent may log anyone's. See Whose spray it is.
 - **Any staff member with a Telegram ID on their staff record may add a product to the library.** A sender with no staff match writes nothing.
 - **A spray record is never written without a confirm** (v1.4.0). See Confirm before you save, next.
-- Prefer **conservative** writes: transcribe first, state assumptions, leave blanks for operator/weather/lots/total gallons rather than inventing.
+- Prefer **conservative** writes: transcribe first, state assumptions, leave blanks for weather/lots/total gallons rather than inventing. The operator is never a blank: it is the sender.
 - Never invent EPA numbers, lot numbers, or total product used if not on the source.
 
 ## Confirm before you save (v1.4.0)
@@ -195,7 +195,7 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
    - Tank mixes: `amount_per_tank` + `application_rate` from notebook (product-specific)
    - Granular verbal jobs: put **total product in `total_amount_used`** (e.g. `"17 lbs"`); set `application_rate` / `rate_unit` from catalog defaults when the user did not give a per-acre rate (note that in `notes` — do not invent acreage)
    - Copy EPA/AI/manufacturer/WPS text from `chemical_products` when present
-   - Put full tank recipe or spoken source phrasing in `notes`; list missing fields (operator, weather, lots). Equipment is never missing: it comes from Equipment defaults.
+   - Put full tank recipe or spoken source phrasing in `notes`; list missing fields (weather, lots). The operator is never listed as missing: it is the sender. Equipment is never missing: it comes from Equipment defaults.
 6. **When user later supplies operator / weather / equipment / field time**: PATCH the **header** UUID (ops live on the header as of 2026-09). This is for records that already exist; a new record is never created by POSTing the tables. Records created **before** the 2026-08-10 header/lines split are one row per product, so for those also PATCH the mix sibling ids (same `application_date` + `area_applied`). A record with product lines needs the header only. Live Open-Meteo Banbury (43.671829, -116.367059): use **hourly at field time** when a clock is given, else current at report. Map operator name → `staff.id` (Christopher = 11). Single-product granular: PATCH that one UUID.
 7. **Verify** with GET by id: the header, every line in `line_number` order, and the provenance fields (`entry_source`, `confirmed_by_staff_id`, `confirmed_at`, `source_media_path`). Ops live on the header now, so check them there rather than on each line; pre-2026-08-10 rows are the exception. Report ids and remaining blanks (EPA/lots).
 
@@ -259,7 +259,7 @@ The reply goes to the applicator and carries only the transcription, the library
 - Transcription table
 - What was written (product ids, template id, application UUIDs)
 - Explicit **still blank** list
-- Offer to patch when operator / tanks / lots arrive
+- Offer to patch when weather / tanks / lots arrive
 
 ## Pitfalls
 1. **PGRST102 “All object keys must match”** — bulk POST arrays require identical keys on every object. Insert library products **one row at a time** or normalize keys (including nulls) before bulk. A spray record is one `log_tom_application` call, not a bulk table insert.
@@ -290,7 +290,7 @@ The reply goes to the applicator and carries only the transcription, the library
 26. **SePRO pond bags** — Cutrine Plus Granular is 67690-94 (ethanolamine); SeClear G is 67690-72 (sulfate). Spoken “Secor+” → SeClear G. Do not merge them because both bags mention Cutrine or SePRO.
 27. **Do not POST the tables for a new spray record** — a direct `pesticide_applications` POST skips the confirm and the REI check, and a failure halfway through leaves a header the 2-year retention trigger will not let you delete. `log_tom_application` exists for exactly this. Direct table POSTs are for library rows and templates only.
 28. **When the database refuses agent access, that is a setup problem, not an empty library** — read the error body, name the blocker and its fix, and keep delivering the field work (transcription, mix order). Never present a blocked lookup as "no products found" or "table missing", and never fall back to the read-only public values: `turfsheet` refuses them. See the reference's Credential failures section.
-29. **A photo with no date, no applicator and a vague area cannot become a card** — ask for the missing facts in one batch (date, applicator name, which fairways/holes, any illegible product names) and hold the card until they land. Do not draft with a guessed operator, and do not write a pending file for a draft that cannot be confirmed. Make it one-word answers: propose the area from the page header or the sender ("same `Fairways + Approaches`?"), and take the equipment from Equipment defaults — a proposal in the question, never an assumption in the draft.
+29. **A photo with no date and a vague area cannot become a card** — ask for the missing facts in one batch (date, which fairways/holes, any illegible product names) and hold the card until they land. The operator is the sender and is not a missing fact. Ask who applied only when the sender names someone else and the name does not match exactly one staff row. Do not draft with a guessed operator, and do not write a pending file for a draft that cannot be confirmed. Make it one-word answers: propose the area from the page header or the sender ("same `Fairways + Approaches`?"), and take the equipment from Equipment defaults — a proposal in the question, never an assumption in the draft.
 30. **`pesticide_applications` has no `total_gallons` column** — carrier gallons used belong in `area_size` as text (e.g. `~110 gal of 300 gal mix`). Naming a column that does not exist in a `select=` or PATCH returns a bare `HTTP 400 Bad Request` with an empty body, so it reads like a broken table. Probe `GET pesticide_applications?select=*&limit=1` and take the real key list before writing one — the same habit that keeps `epa_reg_number` out of a library query.
 
 ## Verify log accuracy (screenshot / “prove it”)
