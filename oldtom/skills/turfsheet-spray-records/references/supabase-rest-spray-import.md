@@ -1,7 +1,7 @@
 # Supabase REST — TurfSheet spray import
 
 ## Env
-Load `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` from `~/.hermes/.env` (this host: `/home/tomuser/.hermes/.env`). Prefer Python `Path.read_text()` over sourcing a hardcoded old username path.
+Load `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` from `~/.hermes/.env`. Prefer Python `Path.read_text()` over sourcing a hardcoded old username path.
 
 ## Headers (all requests)
 ```
@@ -10,7 +10,7 @@ Authorization: Bearer <SERVICE_KEY>
 Accept-Profile: turfsheet
 Content-Profile: turfsheet
 Content-Type: application/json
-Prefer: return=representation   # writes only
+Prefer: return=representation   # table writes only
 ```
 
 ## chemical_products — stable insert key set
@@ -48,58 +48,190 @@ App save path expects at least `productId`, `rate`, `rateUnit`. Extra `productNa
 
 **`carrier_rate` is NUMERIC** — send `40`, never `"40 gal/A"`, or Postgres rejects the insert with `22P02 invalid input syntax for type numeric`. Put the unit text in `description` instead. (`products[].rate` / `rateUnit` are free text and do accept `"40 oz/A"`.)
 
-## pesticide_applications — header insert key set (live 2026-09)
+## New spray record — one function call (v1.4.0)
+
+A spray record is written by **one** call. Do not POST `pesticide_applications` or `pesticide_application_products` for a new record: those paths skip the confirm and the REI check, and a failure halfway leaves a header the 2-year retention trigger will not let you delete.
+
 ```
-application_date, area_applied, area_size, method, operator_id,
-wind_speed, temperature, weather_conditions, notes, application_time,
-applicator_license, wind_direction, humidity, worker_protection_exchange,
-worker_protection_requirements, recommended_by, equipment_used,
+POST {SUPABASE_URL}/rest/v1/rpc/log_tom_application
+```
+Body:
+```json
+{ "p_header": { ... }, "p_lines": [ { ... }, { ... } ] }
+```
+
+The function returns the new application id. It writes the header and all lines in one transaction, so a refusal writes nothing.
+
+### `p_header` keys
+
+**Required.** The function refuses without these.
+
+| Key | Type | Notes |
+|-----|------|-------|
+| `application_date` | `YYYY-MM-DD` | America/Boise date |
+| `area_applied` | text | non-blank |
+| `entry_source` | text | `tom_photo`, `tom_voice` or `tom_text` only. `form` is refused. |
+| `confirmed_by_staff_id` | int | staff.id of the person who said yes |
+| `confirmed_at` | timestamptz | **with offset**, e.g. `2026-12-19T07:42:00-07:00` |
+
+**Optional.** Send what you have, omit the rest. An omitted key becomes NULL, which is correct for these. Do not send `""` for an unknown value.
+
+```
+application_time, area_size, method, operator_id, applicator_license,
+recommended_by, equipment_used, temperature, wind_speed, wind_direction,
+humidity, weather_conditions, worker_protection_requirements,
 wps_contact_name, wps_contact_date, wps_contact_time, supervisor_name,
-supervisor_license
+supervisor_license, notes, source_media_path, source_transcript
 ```
-Header has **no** `product_name` / `amount_per_tank` (`42703` if selected).
 
-## pesticide_application_products — line insert key set
-```
-application_id, line_number, product_name, epa_registration_number,
-active_ingredient, manufacturer, epa_lot_number, application_rate,
-rate_unit, total_amount_used, amount_per_tank, rei_hours, target_pest,
-method, legacy_source_id
-```
-POST header first, then one POST per line with `application_id`.
+`worker_protection_exchange` is optional too and **must be sent as `false`** (Q2). Omitting it also stores false, but send it so the payload states the fact.
 
-- `method`: `spray` for tank mixes; **`granular`** for Cutrine/hand bag jobs
-- Multi-product tank: **1 header + N line rows**
-- **Shared ops live on the header** (operator, weather, equipment, time, license, WPS). Lines hold rates/AI.
-- When patching ops after import: PATCH the **header** id. When patching rates: PATCH the line UUIDs. See `tank-mix-shared-fields.md`.
-- Leave `total_amount_used` null until tanks applied are known (tank mixes). Granular verbal: put user **total lbs** in `total_amount_used`.
-- **`worker_protection_exchange`**: NOT NULL on live DB — use `true` for logged field reports (`23502` if omitted/null).
+`confirmed_via` defaults to `telegram` when omitted. Send it explicitly when the confirmation came from the admin path.
+
+### `p_lines` keys
+
+One object per product, **in label order**. `line_number` is the array position and is assigned by the function; do not send `line_number` or `application_id`, they would be ignored.
+
+**Required per line:**
+
+| Key | Type | Notes |
+|-----|------|-------|
+| `product_name` | text | non-blank, catalog name |
+| `application_rate` | text | non-blank, e.g. `2 oz/1000sqft`, `60 lbs/acre` |
+| `rei_hours` | int | required. `0` is a real answer meaning no restriction. A missing key or a JSON null is refused. |
+
+**Optional per line:**
+
+```
+epa_registration_number, active_ingredient, manufacturer, epa_lot_number,
+rate_unit, total_amount_used, amount_per_tank, target_pest, method
+```
+
+### Full example
+
+```json
+{
+  "p_header": {
+    "application_date": "2026-12-19",
+    "application_time": "07:30",
+    "area_applied": "Greens 1-18",
+    "area_size": "2.1 acres",
+    "method": "spray",
+    "operator_id": 3,
+    "equipment_used": "Multi Pro 5800-G",
+    "temperature": "48",
+    "wind_speed": "3",
+    "wind_direction": "NW",
+    "humidity": "70",
+    "weather_conditions": "Clear",
+    "worker_protection_exchange": false,
+    "supervisor_name": "Darryl",
+    "notes": "Photo of notebook page, confirmed by Casey 7:42 AM.",
+    "entry_source": "tom_photo",
+    "source_media_path": "2026/12/6f1c2d9b-photo.jpg",
+    "source_transcript": "Heritage 2 oz per 1000 sqft greens 1-18, Primo half oz",
+    "confirmed_by_staff_id": 3,
+    "confirmed_at": "2026-12-19T07:42:00-07:00",
+    "confirmed_via": "telegram"
+  },
+  "p_lines": [
+    {
+      "product_name": "Heritage",
+      "epa_registration_number": "100-1093",
+      "active_ingredient": "Azoxystrobin 50%",
+      "manufacturer": "Syngenta",
+      "application_rate": "2 oz/1000sqft",
+      "rate_unit": "oz/1000sqft",
+      "total_amount_used": "4.2 oz",
+      "amount_per_tank": "2 oz",
+      "rei_hours": 4,
+      "target_pest": "Dollar spot",
+      "method": "spray"
+    },
+    {
+      "product_name": "Primo",
+      "application_rate": "0.5 oz/1000sqft",
+      "rate_unit": "oz/1000sqft",
+      "rei_hours": 0,
+      "method": "spray"
+    }
+  ]
+}
+```
+
+### What the function refuses, word for word
+
+The reply to the user must quote these, not paraphrase them.
+
+- `entry_source must be tom_photo, tom_voice or tom_text, got <value>.`
+- `A Tom record needs confirmed_by_staff_id. Nothing is saved without a confirmation.`
+- `A Tom record needs confirmed_at. Nothing is saved without a confirmation.`
+- `application_date is required.`
+- `area_applied is required.`
+- `p_lines must be a jsonb array of product lines.`
+- `A Tom record needs at least one product line.`
+- `Product line N has no REI. Ask for it or for a label photo; never save a null REI.`
+- `Product line N has no product name.`
+
+Any of these means nothing was written. Fix the payload and, for a content problem, send a corrected card. Do not silently drop the field that was refused.
+
+### Source file upload
+
+Before the call, when the source was a photo or a voice note:
+
+```
+POST {SUPABASE_URL}/storage/v1/object/spray-sources/<yyyy>/<mm>/<uuid>.<ext>
+Content-Type: <the file's type, e.g. image/jpeg>
+<body: the raw file bytes>
+```
+
+The bucket is private and only the service key writes. `source_media_path` on the header is the object path **without** the bucket name: `2026/12/6f1c2d9b-photo.jpg`. The app reads it through a 5-minute signed URL.
+
+## Existing records — PATCH by header id
+
+A record that already exists is corrected with a PATCH, never rewritten by a second call.
+
+```
+PATCH pesticide_applications?id=eq.<uuid>                { "application_time": "07:00", ... }
+PATCH pesticide_application_products?id=eq.<line-uuid>   { "rei_hours": 12, ... }
+```
+
+- Ops live on the **header** (operator, weather, equipment, time, license, WPS). Lines hold rates/AI.
+- `notes` on the header is where a correction and its reason are recorded.
+- **Rows created before the 2026-08-10 header/lines split are one product per row.** For those only, fan the shared ops out to every sibling (same `application_date` + `area_applied`). See `tank-mix-shared-fields.md`.
+- Leave `total_amount_used` null until tanks applied are known (tank mixes). Granular verbal: put the user's **total lbs** in `total_amount_used`.
 - Copy **EPA / AI / manufacturer / worker_protection_requirements / rei_hours** from `chemical_products` when present.
 - Weather numerics: store `temperature`, `wind_speed`, `humidity` as **strings**; `wind_direction` as compass (`NW`), not degrees.
 - Cutrine label context rate text: `application_rate` = `"60 lbs/acre"`, `rate_unit` = `"lbs/acre"`. See `cutrine-granular-verbal-insert.md`.
 
+**Never PATCH `worker_protection_exchange` to true.** It is false on new records by rule (Q2).
+
 ## Agent REST transport
-Prefer a short Python script that loads `~/.hermes/.env` and uses `urllib` with turfsheet profile headers (one row per POST). On HTTPError, always print `e.read()` body before adjusting the payload.
+Prefer a short Python script that loads `~/.hermes/.env` and uses `urllib` with turfsheet profile headers. One request per call: a library row, a template, the storage upload, then the one RPC. On HTTPError, always print `e.read()` body before adjusting the payload.
 
 ## Verify
 ```
 GET chemical_products?select=id,name&order=name
 GET spray_mix_templates?id=eq.<id>
-GET pesticide_applications?application_date=eq.YYYY-MM-DD&select=id,area_applied,operator_id,weather_conditions,equipment_used
-GET pesticide_application_products?application_id=eq.<uuid>&select=id,line_number,product_name,amount_per_tank,application_rate&order=line_number
+GET pesticide_applications?select=id,application_date,area_applied,operator_id,entry_source,confirmed_by_staff_id,confirmed_at,source_media_path,worker_protection_exchange&order=application_date.desc&limit=1
+GET pesticide_application_products?application_id=eq.<uuid>&select=id,line_number,product_name,amount_per_tank,application_rate,rei_hours&order=line_number
 ```
-Confirm header ops + every mix line. Do not trust `updated_at` alone (may not bump on PATCH).
+Confirm the header, every line, and that `entry_source`, `confirmed_by_staff_id`, `confirmed_at` and `worker_protection_exchange = false` are what the card said. Do not trust `updated_at` alone (may not bump on PATCH).
 
 ## Known failure
-- **PGRST102** `All object keys must match` — array elements had different key sets. Fix: identical keys or single-row inserts.
-- **Ops look missing in UI** — often only one of N mix rows was patched. Re-GET siblings before debugging the form.
-- **23502** `worker_protection_exchange` null — set `true` (do not omit).
+- **PGRST102** `All object keys must match` — array elements had different key sets. Fix: identical keys or single-row inserts. This is a table-insert problem (library, templates), not an RPC one.
+- **Ops look missing in UI** — on a pre-2026-08-10 row, often only one of N mix rows was patched. Re-GET siblings before debugging the form.
+- **23502** `worker_protection_exchange` null — do not "fix" this by sending true. The column has a default and the function supplies false. If this appears, the write went around the function.
 - **22P02** `invalid input syntax for type numeric` on `spray_mix_templates` — `carrier_rate` was given a unit string. Send a bare number; keep units in the description.
+- **PGRST202** `Could not find the function` — the schema profile is missing. `log_tom_application` lives in `turfsheet`, so `Content-Profile: turfsheet` must be on the request.
+- **42501 / permission denied for function** — execute is granted to `service_role` only. The anon key cannot call it and must not be used.
 - **`InvalidURL: URL can't contain control characters`** — a raw space in a hand-built PostgREST query string. Filter values with spaces (`area_applied=ilike.*Pond 8*`) must be percent-encoded; `urllib` does not encode a URL you assemble yourself. Encode the value with `urllib.parse.quote`, or query on a narrower key and filter in Python.
 
-## Example session (2026-07-29)
+## Example session (2026-07-29, before the function existed)
 Notebook: Creeks + Pond 18 @ qty/50 gal — Glyphosate 1.5 gal, 2,4-D 1.0 gal, Tribune 16 oz, Sticker 24 oz.
 - Added products 15/16/17 (Glyphosate, Tribune, Sticker); 2,4-D → existing id 12
 - Template id 1
-- Four application rows dated 2026-07-29
+- Four application rows dated 2026-07-29, one per product (that was the shape then)
 - Ops fan-out required after first import (operator Christopher/11, weather, Toro Pond Sprayer Workman 4200)
+
+Today the same mix is **one** `log_tom_application` call with four `p_lines`.

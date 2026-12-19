@@ -1,7 +1,9 @@
 # Tank-mix shared fields (sibling cascade)
 
+> **Scope (v1.4.0):** this file is about records created **before 2026-08-10**, when `turfsheet.pesticide_applications` stored one product per row. New records are one header plus `pesticide_application_products` lines, written by `log_tom_application`, and their ops live on the header. Use this cascade only when PATCHing an old row.
+
 ## Why
-`turfsheet.pesticide_applications` stores **one product per row**. A multi-product tank mix is N rows that share the same spray event. Users fill operator/weather/equipment once and expect the whole mix log to show it. Writing ops on only the first product makes other products look “not saved.”
+A pre-split multi-product tank mix is N rows that share the same spray event. Users fill operator/weather/equipment once and expect the whole mix log to show it. Writing ops on only the first product makes other products look “not saved.”
 
 ## Sibling identity
 Match rows where:
@@ -20,6 +22,8 @@ equipment_used, application_time,
 worker_protection_exchange, worker_protection_requirements, recommended_by,
 method, area_applied, application_date, area_size
 ```
+
+`worker_protection_exchange` is in that list because old rows carry it. **Never set it to true** when cascading: on a Banbury record it stays false (Q2).
 
 ## Product-specific (never cascade)
 ```
