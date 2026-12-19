@@ -1,7 +1,7 @@
 ---
 name: turfsheet-spray-records
 description: Import Banbury spray mixes and pesticide applications into TurfSheet from notebook photos, labels, or verbal reports — chemical_products, spray_mix_templates, pesticide_applications via Supabase REST.
-version: 1.5.2
+version: 1.5.3
 author: Old Tom Morris
 license: MIT
 metadata:
@@ -35,7 +35,7 @@ Do **not** use for pure rate math without DB write (use `chemical-application-ca
 
 ### 1. Confirm every product is in `chemical_products`
 - Vision-transcribe brand/product name, formulation, EPA Reg. # if readable, type clues.
-- `GET chemical_products?select=id,name,type,active_ingredient,manufacturer,...` — the library's EPA column is **`epa_registration`**. `epa_registration_number` is the **line** table's column, and `epa_reg_number` exists on neither: asking the library for either of those returns `42703` and looks like a missing table. Probe `select=*&limit=1` once when unsure, then select real columns.
+- Match against the lookup's `library` rows (Workflow step 2). Do not GET `chemical_products` or probe its schema during a lookup: the script already selects the real columns. For writes and patches, the library's EPA column is **`epa_registration`**. `epa_registration_number` is the **line** table's column, and `epa_reg_number` exists on neither: asking the library for either of those returns `42703` and looks like a missing table.
 - Resolve aliases (`references/product-name-aliases.md`); prefer existing rows over duplicates.
 - **In DB:** state match (id + catalog name) for each product.
 - **Not in DB:**
@@ -110,7 +110,7 @@ Nobody records someone else's spray, except the admin or the superintendent.
 - **Someone else's spray, sent by a crew member.** Do not draft it. Reply that only the person who sprayed it, the superintendent, or Christopher can log it.
 - **Admin:** Christopher, staff id 11.
 - **Superintendent:** the staff row whose `role` is exactly `Superintendent`. Today that is Darryl, id 1. Assistant superintendents are not the superintendent: Andy (3, role `Assistant Superintendent`) and Heath (6, role spelled `Assistant Superintendant`).
-- **Resolving it is one query:** `GET staff?select=id,name,role&role=eq.Superintendent`. Widening later is that one line, for example `role=in.(Superintendent,Assistant Superintendent,Assistant Superintendant)`. Heath's role is misspelled in the staff table, so a widened filter has to name both spellings or his record gets fixed first: one spelling alone silently leaves him out.
+- **Resolve it from the lookup's `staff` rows** (Workflow step 2): the row whose `role` is exactly `Superintendent`. Do not GET `staff`. Widening later means matching more role strings, for example `Superintendent`, `Assistant Superintendent` and `Assistant Superintendant`. Heath's role is misspelled in the staff table, so a widened match has to name both spellings or his record gets fixed first: one spelling alone silently leaves him out.
 - **Admin or superintendent relaying:** `operator_id` is the applicator they name, and `confirmed_by_staff_id` is the admin or superintendent who said yes. The card names both.
 - **The named applicator:** look the name up in `staff`. If it matches nobody, or more than one person, ask which one. Never guess, and never save on a guess.
 
@@ -161,8 +161,16 @@ See `references/supabase-rest-spray-import.md` for working request patterns and 
 See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 
 ## Workflow
-1. **Transcribe** the source (vision on photo). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit. **Cross-check the numbers before they go any further:** `tank gal ÷ carrier gal/A` = acres covered, and `rate/A × acres` should land on the qty-per-tank figure (300 gal ÷ 40 gal/A = 7.5 A; 1.2 gal/A × 7.5 = 9 gal, written as 10 — consistent). Figures that agree with each other were read right; a mismatch means a misread digit, so re-read the page before asking the user anything.
-2. **Lookup, one call.** Run `python3 ~/.hermes/skills/golf-operations/turfsheet-spray-records/scripts/spray_lookup.py --area "<area>"` once per turn. Use its output for product matching (`library`), the sender's staff match and the superintendent (`staff`), recent mixes and "same mix as yesterday" (`recent_applications`), templates (`templates`) and current weather (`weather`). Do not run separate GETs for those. Add `--no-weather` when the job is not being logged now. A field-clock correction still fetches Open-Meteo hourly for that hour, as step 5 says.
+1. **Transcribe** the source (one `vision_analyze` on the full photo; crops only as the Illegible product name note says). Capture target area, tank basis (e.g. 50 gal), each product + amount + unit. **Cross-check the numbers before they go any further:** `tank gal ÷ carrier gal/A` = acres covered, and `rate/A × acres` should land on the qty-per-tank figure (300 gal ÷ 40 gal/A = 7.5 A; 1.2 gal/A × 7.5 = 9 gal, written as 10 — consistent). Figures that agree with each other were read right; a mismatch means a misread digit, so re-read the page before asking the user anything.
+2. **Lookup, one call.** Run `python3 ~/.hermes/skills/golf-operations/turfsheet-spray-records/scripts/spray_lookup.py --brief` once per turn, from `execute_code` with `subprocess`, and print its stdout whole. Never slice or truncate it. On a photo turn, send it in the same response as the full-photo `vision_analyze`: it does not need the page. If you crop and the lookup has not run yet, run it in the crop `execute_code`.
+   - Use the output for product matching (`library`, by `name` and `notes`), the sender's staff match and the superintendent (`staff`), templates (`templates`) and current weather (`weather`). A photo that carries the full mix needs no prior records.
+   - A verbal "same mix as yesterday / as others this week" adds `--area "<area>" --last` to this same call. `last_application` is the latest record on that area, with its lines (step 5).
+   - Equipment comes from Equipment defaults, not from the lookup.
+   - This is the only read in the turn. No `read_file` or `cat` of `~/.hermes/.env`, no direct Supabase GET, no schema probe. Direct REST is only for the write (step 5), patches (step 6) and the verify GET (step 7).
+   - If the script exits non-zero, report its stderr line as the blocker (Credentials and REST) and keep going with the transcription and mix order.
+   - The brief leaves out the label `warnings` text. On the yes turn, run the script once without `--brief` (with `--no-weather`) for the fields the write copies.
+   - Add `--no-weather` when the job is not being logged now. A field-clock correction still fetches Open-Meteo hourly for that hour, as step 5 says.
+   - **Photo turn budget:** skill load, then the photo read and the lookup together, then at most one crop sheet and one read of it, then the pending file, then the card. That is 4 to 6 model calls. A turn that needs more has read outside this step.
 3. **Upsert library** — add missing products one-at-a-time with shared key sets; mark notes “Brand/EPA TBD from label” when unknown. Match near-names and **spoken aliases** (see Product name aliases below and `references/product-name-aliases.md`). Prefer existing catalog rows over duplicates. Any staff member with a Telegram ID on their record can add a row; a sender with no staff match cannot, so ask them to have Christopher attach their Telegram ID.
 3b. **Print mix order** — numbered tank-add sequence for every product in the photo/mix (see Spray photo checklist §2). Do this even when not importing a full application yet.
 4. **Save template** if the mix is reusable — `spray_mix_templates`:
@@ -176,7 +184,7 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
    - **Later field-clock correction (2026-09-03):** If they then say “it was at 7am this morning” (or any field clock), PATCH the **header** `application_time` to that time (`07:00`). Also **re-fetch Open-Meteo Banbury hourly** for that date/hour and PATCH header weather (`temperature`, `wind_speed`, `wind_direction`, `humidity`, `weather_conditions`) — do not leave report-time weather on a field-time row. Note both clocks in `notes`.
    - **One call writes the record (v1.4.0):** `POST {SUPABASE_URL}/rest/v1/rpc/log_tom_application` with `Content-Profile: turfsheet` and body `{"p_header": {...}, "p_lines": [...]}`. The function writes the header and every line in one transaction, so a refusal leaves nothing behind, and the 2-year retention rule cannot lock in a half-record. `line_number` is the array position, so send the lines in label order. Do **not** POST `pesticide_applications` or `pesticide_application_products` directly for a new record. Key sets: `references/supabase-rest-spray-import.md`.
    - The function requires `entry_source` (`tom_photo` / `tom_voice` / `tom_text`), `confirmed_by_staff_id` and `confirmed_at`, and it refuses an empty line list, a null REI, and a blank product name. Do **not** select/insert `product_name` on the header (`42703`).
-   - **“Same mix as yesterday” / “same mix as others this week” (verbal):** GET latest matching FWYS+APP (or stated area) from the window; copy **every** mix line unless the user explicitly dropped a product. Partial restatement (“75 lb iron and 100 lb the other”) confirms amounts, not a two-product mix — 2026-09-01 still included Rely III 32 oz from 2026-08-31.
+   - **“Same mix as yesterday” / “same mix as others this week” (verbal):** use `last_application` from the lookup run with `--area "<stated area>" --last` (step 2), not a direct GET. If it is null or plainly not the job they mean, ask which day's mix. Copy **every** mix line unless the user explicitly dropped a product. Partial restatement (“75 lb iron and 100 lb the other”) confirms amounts, not a two-product mix — 2026-09-01 still included Rely III 32 oz from 2026-08-31.
    - Iron 75 lb + KNO3 100 lb / 300 gal FWYS+APP (Aug 31–Sep 4 window) = Extreme Green 20 + Multi-K GG + Rely III 32 oz.
    - **Partial tank + remaining holes (2026-09-03):** “Sprayed fairway 10, 6 … same mix … about 110 gallons” → **new header** (`area_applied` = `Fairways 10, 6`, distinct from the 8/31–9/1 rows). Keep `amount_per_tank` / `application_rate` as the 300 gal recipe. Set `area_size` to gallons used (`~110 gal of 300 gal mix`). Scale `total_amount_used` as gallons/300 of each line (110/300 → ~36.7 lbs Multi-K, ~27.5 lbs Extreme Green 20, ~11.7 oz Rely III) and say **about / not metered**. Header example `abd5f6d0-e854-4895-8f8b-74ef87f4e9cb`.
    - Ops (operator, weather, equipment, time, WPS, license) live on the **header**. Product-specific rates live on **line** rows.
@@ -187,7 +195,7 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
    - Tank mixes: `amount_per_tank` + `application_rate` from notebook (product-specific)
    - Granular verbal jobs: put **total product in `total_amount_used`** (e.g. `"17 lbs"`); set `application_rate` / `rate_unit` from catalog defaults when the user did not give a per-acre rate (note that in `notes` — do not invent acreage)
    - Copy EPA/AI/manufacturer/WPS text from `chemical_products` when present
-   - Put full tank recipe or spoken source phrasing in `notes`; list missing fields (operator, weather, equipment, lots)
+   - Put full tank recipe or spoken source phrasing in `notes`; list missing fields (operator, weather, lots). Equipment is never missing: it comes from Equipment defaults.
 6. **When user later supplies operator / weather / equipment / field time**: PATCH the **header** UUID (ops live on the header as of 2026-09). This is for records that already exist; a new record is never created by POSTing the tables. Records created **before** the 2026-08-10 header/lines split are one row per product, so for those also PATCH the mix sibling ids (same `application_date` + `area_applied`). A record with product lines needs the header only. Live Open-Meteo Banbury (43.671829, -116.367059): use **hourly at field time** when a clock is given, else current at report. Map operator name → `staff.id` (Christopher = 11). Single-product granular: PATCH that one UUID.
 7. **Verify** with GET by id: the header, every line in `line_number` order, and the provenance fields (`entry_source`, `confirmed_by_staff_id`, `confirmed_at`, `source_media_path`). Ops live on the header now, so check them there rather than on each line; pre-2026-08-10 rows are the exception. Report ids and remaining blanks (EPA/lots).
 
@@ -202,15 +210,27 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 - Glyphosate = non-selective HERBICIDE; brand/EPA from jug
 - `TEES (THU)` + qty/300 + `SPRAY @ 40 gal/A` + verbal “tees and approaches” → area `Tees + Approaches`, tank 300 gal, carrier 40 gal/A; leave `total_amount_used` blank until tanks known. FeSO4 → Extreme Green 20 unless they name another iron. Notebook “Tebuconazole” → add/upgrade **Quali-Pro Tebuconazole 3.6F** when the jug arrives — do not create a second generic row.
 - Dry ferts (FeSO4, KNO3) before **F** flowables (Tebuconazole 3.6F) before Rely III; label beats W-A-L-E-S.
-- **Illegible product name:** crop that word out of the photo and upscale it — `PIL` crop, greyscale, `resize(..., Image.LANCZOS)` at 5–6× — and read it again there before going to the user. If it is still not certain, ask them to name it. Never put a guessed name on a card, in `p_lines`, or in a library row: a wrong name is a wrong compliance record.
-- **Search the library by the readable fragment before you ask.** `GET chemical_products?select=id,name,notes&name=ilike.*<fragment>*` — a short prefix such as `dura*`, `rapt*` or `*phite*` matches the row even when several letters are lost to handwriting. The library `notes` frequently record prior misreads of the same word, which is what settles which row the page means. Ask only when the fragment matches nothing plausible or several rows equally well.
+- **Illegible product name:** read the full photo once first. Crop only the words still unreadable after that look — `PIL` crop, greyscale, `resize(..., Image.LANCZOS)` at 5–6× — and paste every crop into one stacked image in a single `execute_code`. Read that one image with one `vision_analyze`. If a word is still not certain, ask them to name it. Never put a guessed name on a card, in `p_lines`, or in a library row: a wrong name is a wrong compliance record.
+- **Search the library by the readable fragment before you ask.** Search the lookup's `library` rows, `name` and `notes`, case-insensitive. Do not GET `chemical_products` for this. A short piece such as `dura`, `rapt` or `phite` matches the row even when several letters are lost to handwriting. The library `notes` frequently record prior misreads of the same word, which is what settles which row the page means. Ask only when the fragment matches nothing plausible or several rows equally well.
 - **Page edges are not part of the mix.** A notebook photo usually catches the row above (page rolled over at the top) and the facing page's margin. A cut-off row repeating the last product, or marginal notes on the adjoining page (e.g. a different product/fungicide note), is not an extra line. Count only the rows under this page's `PRODUCT / RATE / QTY` headers, and say so when reporting.
 - **`SPRAY @ 40 gal/A` + a `QTY/300 gal` column** is a 300 gal tank at 40 gal/A carrier = 7.5 acres per tank. The qty column is per **full tank**, so it feeds `amount_per_tank`; `total_amount_used` stays blank until tanks applied are known.
+
+## Equipment defaults (Christopher 2026-12-18)
+
+Set the header's `equipment_used` from this rule. Do not look it up in prior records and do not ask the operator, unless the message names a different unit. If it does, use the unit it names.
+
+- Spray on a pond or creek area (the area names a pond or a creek): `Toro Pond Sprayer (Workman 4200)`
+- Spray on greens (an area of greens only, including the Practice Putting Green): `Greens Sprayer`
+- Any other turf spray: `Toro Multi Pro 5800-G`
+- Granular on turf, such as the Practice Putting Green: `Lesco 80# SS walk-behind`
+- Granular pond toss: `By Hand`
+
+The operator stays the sender's own staff row (Whose spray it is).
 
 ## Verbal granular / pond patterns (Banbury)
 - Example: “spread 17 lbs of citrine along pond 10” → log **Cutrine Plus Granular**, `method=granular`, `total_amount_used=17 lbs`, `area_applied=Pond 10`, date = course-local today unless stated otherwise
 - Example: “applied 6.3 lbs of Cutrine to Pond 8, west” → same product, `area_applied=Pond 8, West`, `total_amount_used=6.3 lbs`, `application_time` = message local America/Boise
-- Example: “applied 9.5 lbs Mini Eagle Perfection to the PPG” → **Perfection Mini Eagle 25-0-15** (id 18), `method=granular`, `total_amount_used=9.5 lbs`, **`area_applied=Practice Putting Green`** (spell out — do not store `PPG`), `equipment_used=Lesco 80# SS walk-behind` when that unit is confirmed, catalog `application_rate` `2.0 lbs/1000sqft` as label context only. Fertilizer: EPA often null — do not invent.
+- Example: “applied 9.5 lbs Mini Eagle Perfection to the PPG” → **Perfection Mini Eagle 25-0-15** (id 18), `method=granular`, `total_amount_used=9.5 lbs`, **`area_applied=Practice Putting Green`** (spell out — do not store `PPG`), `equipment_used=Lesco 80# SS walk-behind` per Equipment defaults, catalog `application_rate` `2.0 lbs/1000sqft` as label context only. Fertilizer: EPA often null — do not invent.
 - Prior rows: Pond 8 East 7.5 lbs (2026-07-28); Pond 10 17 lbs and Pond 8 West 6.3 lbs (2026-07-29) — all `method=granular`, often `equipment_used=By Hand`, catalog rate 60 lbs/acre as label context; Mini Eagle PPG 9.5 lbs 2026-09-02 header `a7336f9a-624a-4301-8ca9-f2e7309ac929`
 - On insert always set: `worker_protection_exchange=false` (v1.4.0, Q2), EPA/AI/manufacturer/WPS text from catalog, operator when reporter is staff (Christopher = **11**), weather from Open-Meteo Banbury as **strings**
 - Leave blank only when truly unknown: lot, applicator license, area_size/acres
@@ -230,6 +250,9 @@ See `references/tank-mix-shared-fields.md` for sibling cascade (app + agent).
 Full list: `references/product-name-aliases.md` — extend when new speech/spellings appear.
 
 ## Response shape (after import)
+
+The reply goes to the applicator and carries only the transcription, the library match, the mix order, the missing fields and the confirm card, or after a yes, what was written. Do not compare the mix with earlier sprays, note rate changes or comment on past applications, even when copying a "same mix" from `last_application`: that analysis is for the superintendent or whoever set the mix.
+
 - Transcription table
 - What was written (product ids, template id, application UUIDs)
 - Explicit **still blank** list
@@ -254,8 +277,8 @@ Full list: `references/product-name-aliases.md` — extend when new speech/spell
 20. **`application_rate` text shape** — successful Cutrine rows use `application_rate` like `"60 lbs/acre"` with `rate_unit` `"lbs/acre"` (not bare `"60"` alone). Mirror the latest same-product row when unsure.
 21. **Area labels for pond sides** — use distinct `area_applied` strings: `Pond 8, East` vs `Pond 8, West` (comma + side). Same-day sibling matching is date+area only.
 23. **Spell out PPG** — Christopher: `area_applied` is **Practice Putting Green**, not `PPG`. PATCH if you abbreviated on insert.
-24. **Partial gallons vs full tank** — spoken “about 110 gallons” is carrier used, not a new recipe. Do not rewrite `amount_per_tank`. Scale totals; leave lots/EPA blank; assume Multi Pro 5800-G only if prior FWYS+APP rows used it and say confirm.
-22. **REST via env-loaded Python** — preferred agent pattern: short throwaway script that reads `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` from `~/.hermes/.env`, sets Accept/Content-Profile `turfsheet`, sends one request at a time (one library row, one template, or the single `log_tom_application` call), prints the response; delete script after. On HTTP 400, print response body (`23502` / PGRST / the function's own message). See `references/supabase-rest-spray-import.md` and `references/cutrine-granular-verbal-insert.md`.
+24. **Partial gallons vs full tank** — spoken “about 110 gallons” is carrier used, not a new recipe. Do not rewrite `amount_per_tank`. Scale totals; leave lots/EPA blank; equipment per Equipment defaults.
+22. **REST via env-loaded Python, for writes, patches and the verify GET only** — reads go through `spray_lookup.py`. Preferred agent pattern: short throwaway script that loads `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` from `~/.hermes/.env` inside Python, the way `spray_lookup.py` does. Never open `.env` with `read_file` or `cat`: that failed twice on 2026-12-18 and cost a call each time. The script sets Accept/Content-Profile `turfsheet`, sends one request at a time (one library row, one template, or the single `log_tom_application` call), prints the response; delete script after. On HTTP 400, print response body (`23502` / PGRST / the function's own message). See `references/supabase-rest-spray-import.md` and `references/cutrine-granular-verbal-insert.md`.
 11. **`updated_at` may not bump** on PATCH — verify by re-GET of field values, not timestamps alone.
 12. **Print Log “0 Applications” with rows in DB** — Print uses in-memory `filteredApplications`, not a fresh query. Empty sheet ≠ empty database. Prove with service **and** anon REST (`Accept-Profile: turfsheet`). See `references/application-log-accuracy.md`.
 13. **OpenAPI without profile** — default `/rest/v1/` may omit turfsheet tables; not proof the table is missing.

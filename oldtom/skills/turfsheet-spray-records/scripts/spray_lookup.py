@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One read call for a spray turn: library, recent records, templates, staff, weather.
+"""One read call for a spray turn: library, templates, staff, weather, optional last application.
 
 Runs as the Old Tom user; reads SUPABASE_URL and SUPABASE_SERVICE_KEY from
 ~/.hermes/.env. Read-only. Prints one compact JSON object.
@@ -36,6 +36,9 @@ WMO = {
 }
 COMPASS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
+
+LIB_COLS = ["id", "name", "type", "rei_hours", "epa_registration", "active_ingredient",
+            "manufacturer", "default_rate", "rate_unit", "is_active", "notes"]
 
 
 def load_env():
@@ -87,17 +90,48 @@ def compass(deg):
         return None
 
 
+def brief(out):
+    """Compact view for the model: columnar rows, no warnings text."""
+    b = {
+        "now": out["now"],
+        "library_cols": LIB_COLS,
+        "library": [[p.get(c) for c in LIB_COLS] for p in out["library"]],
+        "staff_cols": ["id", "name", "role", "telegram_id"],
+        "staff": [[s.get("id"), s.get("name"), s.get("role"), s.get("telegram_id")] for s in out["staff"]],
+        "template_cols": ["id", "name", "tank_size_gal", "carrier_rate", "products"],
+        "templates": [[t.get("id"), t.get("name"), t.get("tank_size_gal"), t.get("carrier_rate"),
+                       t.get("products")] for t in out["templates"]],
+    }
+    if "last_application" in out:
+        a = out["last_application"]
+        b["last_application_cols"] = ["date", "area", "method",
+                                      "lines: [line, product, amount_per_tank, rate, rate_unit, rei]"]
+        b["last_application"] = None if a is None else [
+            a.get("application_date"), a.get("area_applied"), a.get("method"),
+            [[l.get("line_number"), l.get("product_name"), l.get("amount_per_tank"),
+              l.get("application_rate"), l.get("rate_unit"), l.get("rei_hours")]
+             for l in sorted(a.get("pesticide_application_products") or [],
+                             key=lambda l: l.get("line_number") or 0)]]
+    if "weather" in out:
+        b["weather"] = out["weather"]
+    return b
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--area", default="", help="substring to match area_applied (ilike)")
-    ap.add_argument("--days", type=int, default=30, help="look-back window for recent applications")
-    ap.add_argument("--limit", type=int, default=8, help="max recent applications")
+    ap.add_argument("--area", default="", help="substring of area_applied, used by --last")
+    ap.add_argument("--last", action="store_true",
+                    help="add last_application: the latest record on --area, any date, with its lines")
+    ap.add_argument("--brief", action="store_true", help="compact columnar output, no warnings text")
     ap.add_argument("--no-weather", action="store_true")
     args = ap.parse_args()
 
+    if args.last and not args.area:
+        ap.error("--last needs --area")
+
     load_env()
     base = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or ""
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY") or ""
     if not base or not key:
         sys.exit("SUPABASE_URL and SUPABASE_SERVICE_KEY must be in ~/.hermes/.env")
 
@@ -106,7 +140,7 @@ def main():
 
     lib = supabase_get(base, key, "chemical_products", {
         "select": "id,name,type,rei_hours,epa_registration,default_rate,rate_unit,"
-                  "manufacturer,active_ingredient,is_active,warnings",
+                  "manufacturer,active_ingredient,is_active,warnings,notes",
         "order": "name",
     })
     out["library"] = lib
@@ -117,18 +151,16 @@ def main():
     })
     out["staff"] = staff
 
-    since = (now.date() - dt.timedelta(days=args.days)).isoformat()
-    params = {
-        "select": "id,application_date,area_applied,method,operator_id,equipment_used,"
-                  "pesticide_application_products(line_number,product_name,amount_per_tank,"
-                  "application_rate,rate_unit,rei_hours,epa_registration_number)",
-        "application_date": f"gte.{since}",
-        "order": "application_date.desc,id.desc",
-        "limit": str(args.limit),
-    }
-    if args.area:
-        params["area_applied"] = f"ilike.*{args.area}*"
-    out["recent_applications"] = supabase_get(base, key, "pesticide_applications", params)
+    if args.last:
+        rows = supabase_get(base, key, "pesticide_applications", {
+            "select": "id,application_date,area_applied,method,"
+                      "pesticide_application_products(line_number,product_name,amount_per_tank,"
+                      "application_rate,rate_unit,rei_hours,epa_registration_number)",
+            "area_applied": f"ilike.*{args.area}*",
+            "order": "application_date.desc,id.desc",
+            "limit": "1",
+        })
+        out["last_application"] = rows[0] if rows else None
 
     out["templates"] = supabase_get(base, key, "spray_mix_templates", {
         "select": "id,name,tank_size_gal,carrier_rate,products",
@@ -151,7 +183,7 @@ def main():
         except Exception as e:  # weather must not break the lookup
             out["weather"] = {"error": str(e)}
 
-    print(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
+    print(json.dumps(brief(out) if args.brief else out, separators=(",", ":"), ensure_ascii=False))
 
 
 if __name__ == "__main__":
