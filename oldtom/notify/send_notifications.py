@@ -53,6 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 
 BATCH = 20
@@ -255,6 +256,9 @@ def build_email(config, row, address):
     message["Subject"] = subject
     message["From"] = config.smtp_from
     message["To"] = address
+    message["Date"] = formatdate(localtime=True)
+    domain = parseaddr(config.smtp_from)[1].rpartition("@")[2] or None
+    message["Message-ID"] = make_msgid(domain=domain)
     message.set_content(body)
     return message
 

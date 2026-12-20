@@ -22,6 +22,7 @@ them appears in what the sender printed.
 
 import contextlib
 import email
+import email.utils
 import importlib.util
 import io
 import json
@@ -697,6 +698,32 @@ class TestInAppOnly(SenderTestCase):
         self.assertFalse((self.hermes_log / "argv.log").exists(), "hermes was called")
         self.assertEqual(["in_app"], self.outbox.finishes[0]["delivered"])
         self.assertEqual("sent", self.outbox.row("row-0001")["status"])
+
+
+# ---------------------------------------------------------------------------
+# 10b. Date and Message-ID headers (wpa-mail requires both)
+# ---------------------------------------------------------------------------
+
+
+class TestRequiredHeaders(SenderTestCase):
+    def test_every_message_carries_a_real_date_and_a_message_id(self):
+        self.outbox.add_staff(1, login_email="dale.prenner@example.test")
+        self.outbox.add_row("spray.record.due", 1, payload={"subject": "Headers"})
+
+        code, out, err = self.run_sender()
+        self.assertEqual(0, code)
+        message = email.message_from_string(self.smtp.messages()[0])
+
+        date_header = message["Date"]
+        self.assertIsNotNone(date_header, "no Date header")
+        parsed = email.utils.parsedate_to_datetime(date_header)
+        self.assertGreater(parsed.year, 2000, "Date is the epoch, not a real send time")
+        self.assertIsNotNone(parsed.tzinfo, "Date carries no time zone")
+
+        message_id = message["Message-ID"]
+        self.assertIsNotNone(message_id, "no Message-ID header")
+        self.assertRegex(message_id, r"^<[^<>@\s]+@[^<>@\s]+>$")
+        self.assert_no_canary(out, err)
 
 
 # ---------------------------------------------------------------------------
