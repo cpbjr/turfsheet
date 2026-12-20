@@ -1,14 +1,14 @@
 /**
  * Where a pesticide record came from, in plain words.
  *
- * Four sources exist: the app's own form, and Old Tom transcribing a photo,
- * a voice note, or a text. A record written before this existed has no source
- * at all and must not be made to look typed.
+ * Five sources exist: the app's own form, an emailed plan closed out, and Old
+ * Tom transcribing a photo, a voice note, or a text. A record written before
+ * this existed has no source at all and must not be made to look typed.
  *
  * No runtime imports. `node src/lib/entrySource.test.mjs` exercises this file.
  */
 
-export type EntrySource = 'form' | 'tom_photo' | 'tom_voice' | 'tom_text';
+export type EntrySource = 'form' | 'email' | 'tom_photo' | 'tom_voice' | 'tom_text';
 
 /** The part of a record this module reads. Both event types satisfy it. */
 export interface ProvenanceFields {
@@ -22,6 +22,7 @@ export interface ProvenanceFields {
 
 const LABELS: Record<EntrySource, string> = {
   form: 'Typed',
+  email: 'Emailed',
   tom_photo: 'Old Tom, from a photo',
   tom_voice: 'Old Tom, from a voice note',
   tom_text: 'Old Tom, from a text',
