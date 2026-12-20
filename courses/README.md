@@ -56,9 +56,11 @@ cp turfsheet-app/public/course-config.example.json turfsheet-app/public/course-c
 |---|---|
 | `20261220000100_noop_runner_test.sql` | Proves the runner and the ledger: a comment change only |
 | `20261220100000_course_settings_logins_retention_rules.sql` | `state_rules`, `state_record_elements`, `state_license_terms` with the Idaho rows, the new `course_settings` columns and their state retention trigger, `staff.login_email` with `current_staff_id()`, and `enforce_pesticide_retention()` reading `retention_years` from the setting |
+| `20261220200000_notifications_outbox.sql` | `notifications` (the outbox) and `notification_preferences`, `staff.email`, `notification_channels()`, and the two functions the sender calls: `claim_notifications()` and `finish_notification()` |
 
 Its undo is `supabase/rollback/20261220100000_course_settings_logins_retention_rules.down.sql`,
-run by hand, one statement set at a time.
+run by hand, one statement set at a time. The 0c migration's undo is
+`supabase/rollback/20261220200000_notifications_outbox.down.sql`, the same way.
 
 ## SQL tests for the retention and login rules
 
@@ -78,6 +80,38 @@ bash scripts/course/test-0b-sql.sh
 - `DB_NAME=<database>` runs the same cases against another database in the demo
   Postgres. Used once to show them failing against a baseline-only database,
   where none of these objects exist.
+
+## The notification outbox, its SQL tests, and the sender
+
+The 0c migration adds the outbox (`notifications`), the per-person channel
+preferences (`notification_preferences`), `staff.email`, and three functions.
+The app may read only its own outbox rows and may edit only its own preferences.
+Nothing but `service_role` writes an outbox row, through `claim_notifications()`
+and `finish_notification()`.
+
+```bash
+bash scripts/course/test-0c-sql.sh
+```
+
+Same shape and safety as the 0b tests: the demo database only, every case in a
+transaction that ends in `ROLLBACK`, the row counts of `notifications`,
+`notification_preferences`, `staff` and `pesticide_applications` printed before
+and after and required equal. The one case that needs two connections, the
+`SKIP LOCKED` proof, commits two rows with a test-only event type and deletes
+them at the end of that case. `DB_NAME=<database>` overrides the database, so the
+cases can be shown red against a database without the migration.
+
+The sender and its tests live in `oldtom/notify/`:
+
+```bash
+python3 -m unittest oldtom/notify/test_send_notifications.py -v
+oldtom/notify/install.sh <profile-name> --dry-run
+```
+
+`oldtom/notify/README.md` has the environment names, the install step, what the
+sender prints, and the `NOTIFY_ALLOWED_RECIPIENTS` safety switch. The tests use a
+fake PostgREST, a fake SMTP server on 127.0.0.1 and a fake `hermes` on PATH, so
+they need no database and no network.
 
 ## Where things live
 
