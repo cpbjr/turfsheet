@@ -1,13 +1,17 @@
 import { useState, useEffect } from 'react';
-import { Search, Plus, Filter, List as ListIcon, LayoutGrid } from 'lucide-react';
+import { Search, Plus, Filter, List as ListIcon, LayoutGrid, Printer } from 'lucide-react';
 import StaffListItem from '../components/staff/StaffListItem';
 import Modal from '../components/ui/Modal';
 import ScheduleForm from '../components/staff/ScheduleForm';
 import type { DaySchedule } from '../components/staff/ScheduleForm';
 import StaffForm from '../components/staff/StaffForm';
 import type { StaffFormData } from '../components/staff/StaffForm';
+import LicensesPanel from '../components/staff/LicensesPanel';
 import { supabase } from '../lib/supabase';
 import { duplicateLoginEmailMessage } from '../lib/courseSettings';
+import { formatDateLabel, rosterRows, todayIso } from '../lib/licenses';
+import type { LicenseRowLike } from '../lib/licenses';
+import { openApplicatorRosterPrintWindow } from '../lib/applicatorRosterPrint';
 import type { Staff } from '../types';
 
 /** Lower = higher on the list. Matches golf-course hierarchy. */
@@ -54,6 +58,10 @@ export default function StaffPage() {
     const [staffMembers, setStaffMembers] = useState<Staff[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [licenseStaff, setLicenseStaff] = useState<Staff | null>(null);
+    const [isLicensesModalOpen, setIsLicensesModalOpen] = useState(false);
+    const [rosterBusy, setRosterBusy] = useState(false);
+    const [rosterError, setRosterError] = useState<string | null>(null);
 
     useEffect(() => {
         const fetchStaff = async () => {
@@ -86,6 +94,60 @@ export default function StaffPage() {
     const handleEditStaff = (staff: Staff) => {
         setStaffToEdit(staff);
         setIsEditStaffModalOpen(true);
+    };
+
+    const handleManageLicenses = (staff: Staff) => {
+        setRosterError(null);
+        setLicenseStaff(staff);
+        setIsLicensesModalOpen(true);
+    };
+
+    /**
+     * The roster is pulled fresh, not from the panel's state, so it covers every
+     * license the signed-in person may read: an Administrator or Superintendent
+     * prints the whole crew, an applicator prints their own row.
+     */
+    const handlePrintRoster = async () => {
+        setRosterError(null);
+        setRosterBusy(true);
+        try {
+            const { data, error: licenseError } = await supabase
+                .from('applicator_licenses')
+                .select('*')
+                .order('period_end', { ascending: true });
+            if (licenseError) throw licenseError;
+
+            const today = todayIso();
+            const rows = rosterRows(
+                (data ?? []) as LicenseRowLike[],
+                staffMembers.map((person) => ({
+                    id: person.id,
+                    name: person.name,
+                    role: person.role,
+                })),
+                today
+            );
+
+            const { data: settings } = await supabase
+                .from('course_settings')
+                .select('course_name')
+                .maybeSingle();
+            const courseName =
+                (settings as { course_name?: string } | null)?.course_name || 'TurfSheet';
+
+            const result = openApplicatorRosterPrintWindow({
+                courseName,
+                rows,
+                printedLabel: `${formatDateLabel(today)} ${new Date().toLocaleTimeString()}`,
+            });
+            if (!result.ok) setRosterError(result.reason);
+        } catch (err) {
+            setRosterError(
+                err instanceof Error ? err.message : 'The roster could not be prepared.'
+            );
+        } finally {
+            setRosterBusy(false);
+        }
     };
 
     /**
@@ -245,11 +307,23 @@ export default function StaffPage() {
                         Manage your crew members, roles, contact information, and weekly schedules.
                     </p>
                 </div>
-                <button onClick={() => setIsAddStaffModalOpen(true)} className="bg-turf-green text-white px-8 py-4 shadow-sm flex items-center gap-3 font-heading font-black hover:bg-turf-green-dark hover:-translate-y-1 transition-all duration-300 text-[0.75rem] uppercase tracking-[0.2em]">
-                    <Plus className="w-5 h-5" />
-                    Add Staff Member
-                </button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <button onClick={handlePrintRoster} disabled={rosterBusy} className="border border-turf-green text-turf-green px-6 py-4 shadow-sm flex items-center justify-center gap-3 font-heading font-black hover:bg-dashboard-bg transition-all duration-300 text-[0.75rem] uppercase tracking-[0.2em] disabled:opacity-50">
+                        <Printer className="w-5 h-5" />
+                        {rosterBusy ? 'Preparing roster' : 'Print applicator roster'}
+                    </button>
+                    <button onClick={() => setIsAddStaffModalOpen(true)} className="bg-turf-green text-white px-8 py-4 shadow-sm flex items-center gap-3 font-heading font-black hover:bg-turf-green-dark hover:-translate-y-1 transition-all duration-300 text-[0.75rem] uppercase tracking-[0.2em]">
+                        <Plus className="w-5 h-5" />
+                        Add Staff Member
+                    </button>
+                </div>
             </div>
+
+            {rosterError && (
+                <p className="text-xs text-red-600 font-sans border border-red-200 bg-red-50 px-4 py-2">
+                    {rosterError}
+                </p>
+            )}
 
             {/* Control Bar */}
             <div className="flex flex-col lg:flex-row gap-4 justify-between items-center bg-panel-white p-4 border border-border-color shadow-sm">
@@ -287,7 +361,7 @@ export default function StaffPage() {
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Telegram ID</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Schedule</span>
                 <span className="text-[0.6rem] font-heading font-black text-white uppercase tracking-[0.2em]">Notes</span>
-                <div className="w-6"></div>
+                <div className="w-12"></div>
             </div>
 
             {/* Staff List Area */}
@@ -314,6 +388,7 @@ export default function StaffPage() {
                                 loginEmail={staff.login_email}
                                 notes={staff.notes}
                                 onManageSchedule={() => handleManageSchedule(staff)}
+                                onManageLicenses={() => handleManageLicenses(staff)}
                                 onEdit={() => handleEditStaff(staff)}
                             />
                         ))}
@@ -324,6 +399,18 @@ export default function StaffPage() {
                     </div>
                 )}
             </div>
+
+            {/* Licenses and credits Modal */}
+            <Modal
+                isOpen={isLicensesModalOpen}
+                onClose={() => { setIsLicensesModalOpen(false); setLicenseStaff(null); }}
+                title="Licenses and credits"
+                size="xl"
+            >
+                {licenseStaff && (
+                    <LicensesPanel staff={licenseStaff} staffMembers={staffMembers} />
+                )}
+            </Modal>
 
             {/* Schedule Modal */}
             <Modal

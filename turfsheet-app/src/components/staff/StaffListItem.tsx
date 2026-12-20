@@ -1,4 +1,4 @@
-import { Calendar, MoreHorizontal } from 'lucide-react';
+import { Calendar, MoreHorizontal, ShieldCheck } from 'lucide-react';
 
 interface StaffListItemProps {
     role: string;
@@ -7,11 +7,12 @@ interface StaffListItemProps {
     telegramId: string;
     loginEmail?: string | null;
     onManageSchedule: () => void;
+    onManageLicenses: () => void;
     onEdit: () => void;
     notes?: string | null;
 }
 
-export default function StaffListItem({ role, name, telephone, telegramId, loginEmail, onManageSchedule, onEdit, notes }: StaffListItemProps) {
+export default function StaffListItem({ role, name, telephone, telegramId, loginEmail, onManageSchedule, onManageLicenses, onEdit, notes }: StaffListItemProps) {
     return (
         <div className="grid grid-cols-[2fr_1fr_1.5fr_1.5fr_1.5fr_1fr_2fr_auto] items-center gap-4 px-6 py-4 bg-panel-white border border-border-color hover:border-turf-green transition-all duration-200 group">
             {/* Name */}
@@ -57,9 +58,14 @@ export default function StaffListItem({ role, name, telephone, telegramId, login
             </div>
 
             {/* More Actions */}
-            <button onClick={onEdit} className="p-1 hover:bg-dashboard-bg rounded-sm text-text-muted transition-colors" title="Edit staff member">
-                <MoreHorizontal className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+                <button onClick={onManageLicenses} className="p-1 hover:bg-dashboard-bg rounded-sm text-text-muted transition-colors" title="Licenses and credits">
+                    <ShieldCheck className="w-4 h-4" />
+                </button>
+                <button onClick={onEdit} className="p-1 hover:bg-dashboard-bg rounded-sm text-text-muted transition-colors" title="Edit staff member">
+                    <MoreHorizontal className="w-4 h-4" />
+                </button>
+            </div>
         </div>
     );
 }
