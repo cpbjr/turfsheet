@@ -449,6 +449,14 @@ export default function Settings() {
                     </span>
                   )}
                 </div>
+                {/* D10: the database refuses a write from anyone but an
+                    Administrator or Superintendent. Saying so here means an
+                    applicator reads the rule before typing, not after a failed
+                    save. */}
+                <p className="text-xs font-sans text-text-secondary">
+                  Course settings can be changed by an Administrator or a Superintendent. Everyone
+                  signed in can read them, so the printed log is the same for every crew member.
+                </p>
               </div>
             )}
           </div>

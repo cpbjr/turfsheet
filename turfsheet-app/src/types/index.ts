@@ -339,6 +339,15 @@ export interface PesticideApplicationEvent {
   confirmed_by_staff_id?: number | null;
   confirmed_at?: string | null;
   confirmed_via?: string | null;
+  /**
+   * The license kept on the record, added 2026-12-19 (card 1d). Both are
+   * written once by turfsheet.copy_license_on_record() from the operator's
+   * license on the spray date, and never rewritten: a later renewal does not
+   * change an old record. Read-only here, so the form never sends them back.
+   * Null on records written before the card existed.
+   */
+  license_number_on_record?: string | null;
+  license_status_on_record?: string | null;
   created_at: string;
   updated_at: string;
 }

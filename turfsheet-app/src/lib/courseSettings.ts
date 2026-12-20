@@ -211,11 +211,15 @@ export function formToCourseSettingsUpdate(form: CourseSettingsForm): CourseSett
 
 /**
  * A failed save, in plain words. `23514` is the retention check or its trigger,
- * `23503` is the state foreign key. Anything else keeps its own text so a
- * network or permission failure is not disguised as a validation problem.
+ * `23503` is the state foreign key. A refusal by the write policy (D10) is
+ * named as the role rule it is: `42501` is an INSERT the policy caught,
+ * `PGRST116` is an UPDATE the policy narrowed to zero rows, and a plain
+ * permission denial reads the same way. Anything else keeps its own text so a
+ * network failure is not disguised as a validation problem.
  */
 export function courseSettingsErrorMessage(error: unknown): string {
   const e = (error ?? {}) as { code?: string; message?: string };
+  const message = typeof e.message === 'string' ? e.message.trim() : '';
 
   if (e.code === '23514') {
     return 'Retention is below the minimum this course must keep records. Nothing was saved.';
@@ -223,7 +227,13 @@ export function courseSettingsErrorMessage(error: unknown): string {
   if (e.code === '23503') {
     return 'The state is not one the rule table knows. Pick a valid state. Nothing was saved.';
   }
-  const message = typeof e.message === 'string' ? e.message.trim() : '';
+  if (
+    e.code === '42501' ||
+    e.code === 'PGRST116' ||
+    /row-level security|permission denied/i.test(message)
+  ) {
+    return 'Only an Administrator or Superintendent can change course settings. Nothing was saved.';
+  }
   if (message !== '') {
     return `Settings could not be saved: ${message}`;
   }

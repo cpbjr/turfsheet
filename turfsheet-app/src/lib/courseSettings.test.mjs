@@ -153,6 +153,29 @@ ok('an unknown error keeps its own text');
 assert.match(courseSettingsErrorMessage(null), /could not be saved/i);
 ok('a missing error still gives a plain sentence');
 
+// Card 1d, D10: course settings are writable by Administrator and Superintendent
+// only. The database refuses an applicator's write, and the page must say why
+// rather than showing the row level security text or a PostgREST rows error.
+const rlsError = courseSettingsErrorMessage({
+  code: '42501',
+  message: 'new row violates row-level security policy for table "course_settings"',
+});
+assert.match(rlsError, /Administrator or Superintendent/i);
+assert.match(rlsError, /Nothing was saved/i);
+ok('a row level security refusal names the two roles that may change course settings');
+
+const rowsError = courseSettingsErrorMessage({
+  code: 'PGRST116',
+  message: 'JSON object requested, multiple (or no) rows returned',
+});
+assert.match(rowsError, /Administrator or Superintendent/i);
+assert.match(rowsError, /Nothing was saved/i);
+ok('an update filtered to zero rows reads as the same role refusal');
+
+const permissionError = courseSettingsErrorMessage({ message: 'permission denied for table course_settings' });
+assert.match(permissionError, /Administrator or Superintendent/i);
+ok('a plain permission denial reads as the role refusal too');
+
 assert.equal(duplicateLoginEmailMessage('Marisol Vega'), 'That login email is already used by Marisol Vega.');
 ok('the duplicate login email message names the other staff member');
 

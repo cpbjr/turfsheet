@@ -77,6 +77,7 @@ export const APPLICATION_SELECT = `
   notes, created_at, updated_at,
   entry_source, source_media_path, source_transcript,
   confirmed_by_staff_id, confirmed_at, confirmed_via,
+  license_number_on_record, license_status_on_record,
   products:pesticide_application_products (
     id, application_id, line_number, product_name, epa_registration_number, active_ingredient,
     manufacturer, epa_lot_number, application_rate, rate_unit, total_amount_used,
@@ -156,17 +157,26 @@ export async function fetchApplicationHistory(
  *
  * entry_source 'form' is set here, on the write payload only. toEventRow stays
  * free of provenance so an edit can never rewrite a Tom record's source.
+ *
+ * The returned row carries the two license columns the trigger in card 1d
+ * filled in, so the page can say what was kept on the record without a second
+ * read. They are null when the trigger could not name a license, which is what
+ * a record with no operator looks like.
  */
 export async function insertPesticideApplication(
   draft: PesticideApplicationDraft
-): Promise<string> {
+): Promise<{
+  id: string;
+  license_number_on_record: string | null;
+  license_status_on_record: string | null;
+}> {
   const productRows = draft.lines.map((line, i) => toProductRow(line, i + 1));
 
   const eventRow = { ...toEventRow(draft.event), entry_source: 'form' as const };
   const { data: parent, error: parentError } = await supabase
     .from('pesticide_applications')
     .insert(eventRow)
-    .select('id')
+    .select('id, license_number_on_record, license_status_on_record')
     .single();
 
   if (parentError) throw parentError;
@@ -183,7 +193,11 @@ export async function insertPesticideApplication(
     throw linesError;
   }
 
-  return applicationId;
+  return {
+    id: applicationId,
+    license_number_on_record: (parent.license_number_on_record as string | null) ?? null,
+    license_status_on_record: (parent.license_status_on_record as string | null) ?? null,
+  };
 }
 
 /**

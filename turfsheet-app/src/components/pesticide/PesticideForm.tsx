@@ -15,6 +15,7 @@ import SelectWithOther from '../ui/SelectWithOther';
 import { METHOD_OPTIONS, EQUIPMENT_OPTIONS } from '../../lib/pesticideOptions';
 import { blankProductLine, reconcileMethods } from '../../lib/pesticideApplication';
 import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
+import { licenseOnRecord } from '../../lib/licenseOnRecord';
 import { sameId } from '../../lib/utils';
 import ProductLineFields from './ProductLineFields';
 
@@ -80,6 +81,14 @@ export default function PesticideForm({
     initialData,
 }: PesticideFormProps) {
     const darrylId = staffMembers.find((s) => s.name === 'Darryl')?.id?.toString() || '';
+
+    /**
+     * The license the database kept on this record when it was first saved
+     * (card 1d). Read-only: the trigger fills these once and never rewrites
+     * them, so a renewal today cannot change an old record. Null on a new
+     * record, and on any record written before the card existed.
+     */
+    const keptLicense = initialData ? licenseOnRecord(initialData) : null;
 
     const [event, setEvent] = useState<EventDraft>(() => {
         if (initialData) return eventToDraft(initialData).event;
@@ -508,6 +517,26 @@ export default function PesticideForm({
                     </select>
                 </div>
             </div>
+
+            {/* Card 1d: what the record kept. Shown read-only, because the
+                database writes it once and never rewrites it. */}
+            {keptLicense && keptLicense.copied && (
+                <div className="border border-border-color bg-dashboard-bg px-4 py-3">
+                    <p className="text-[0.65rem] font-heading font-black text-text-secondary uppercase tracking-widest">
+                        License on record
+                    </p>
+                    <p className="mt-1 text-sm font-sans text-text-primary">{keptLicense.label}</p>
+                    <p className="mt-1 text-[0.65rem] text-text-secondary font-sans">
+                        Copied onto this record when it was saved. A later renewal does not
+                        change it.
+                    </p>
+                    {keptLicense.flag && (
+                        <p className="mt-2 text-xs font-sans text-amber-800 border border-amber-300 bg-amber-50 px-3 py-2">
+                            {keptLicense.flag}
+                        </p>
+                    )}
+                </div>
+            )}
 
             {/* Area + event method */}
             <div className="grid grid-cols-2 gap-4">

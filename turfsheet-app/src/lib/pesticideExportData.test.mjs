@@ -6,7 +6,7 @@
  * Node 22 strips TypeScript types on import, so the .mjs test can load the
  * real implementation instead of a copy. pesticideLogExport.ts cannot be
  * imported here (it pulls in jsPDF), so this file declares its own copy of the
- * 25 headers, byte-identical to PESTICIDE_LOG_COLUMNS.
+ * 26 headers, byte-identical to PESTICIDE_LOG_COLUMNS.
  */
 
 import assert from 'node:assert/strict';
@@ -18,6 +18,7 @@ import {
   csvField,
 } from './pesticideExportData.ts';
 import { flattenEventsToLogLines, resolveMethod } from './pesticideApplication.ts';
+import { licenseOnRecordCell } from './licenseOnRecord.ts';
 
 // Copied from pesticideLogExport.ts (PESTICIDE_LOG_COLUMNS, lines 40-66).
 const COLUMNS = [
@@ -38,6 +39,7 @@ const COLUMNS = [
   'Equipment',
   'Applicator',
   'License #',
+  'License on Record',
   'Supervisor',
   'Rec. By',
   'WPS Contact',
@@ -72,6 +74,7 @@ const ctx = {
   staffName: (id) => STAFF.find((s) => String(s.id) === String(id))?.name ?? '',
   resolveMethod,
   formatWpsContact: fakeFormatWpsContact,
+  licenseOnRecordCell,
 };
 
 /** Exact product-line field list from APPLICATION_SELECT in pesticideData.ts. */
@@ -127,6 +130,10 @@ function makeEvent(overrides = {}) {
     supervisor_name: 'Sam Super',
     supervisor_license: 'ID-999',
     notes: 'note',
+    // Card 1d. Null by default, which is what a record written before the
+    // card looks like; tests that care override them.
+    license_number_on_record: null,
+    license_status_on_record: null,
     created_at: '2026-01-05T10:00:00.000Z',
     updated_at: '2026-01-05T10:05:00.000Z',
     products,
@@ -205,7 +212,7 @@ test('CSV starts with the BOM and the header row equals the columns passed in', 
   assert.ok(csv.startsWith('\uFEFF'), 'expected a UTF-8 BOM at the start');
   const rows = parseCsv(csv);
   assert.deepEqual(rows[0], COLUMNS);
-  assert.equal(rows[0].length, 25);
+  assert.equal(rows[0].length, 26);
 });
 
 test('every field of every plain row is wrapped in double quotes', () => {
@@ -250,7 +257,7 @@ test('row count = product lines + events with zero products (4 rows for 2+1+0)',
   assert.equal(rows.length - 1, 4);
 });
 
-test('raw row has 25 cells in logLineToRow order with raw values', () => {
+test('raw row has 26 cells in logLineToRow order with raw values', () => {
   const event = makeEvent();
   const row = buildRawLogRow(flattenEventsToLogLines([event])[0], ctx);
   assert.equal(row.length, COLUMNS.length);
@@ -272,6 +279,7 @@ test('raw row has 25 cells in logLineToRow order with raw values', () => {
     'Sprayhawk',
     'Ann Operator',
     'ID-123',
+    '',
     'Sam Super (ID-999)',
     'Rob Recommender',
     'Pat Grower — 2026-01-04 16:00',
@@ -281,6 +289,21 @@ test('raw row has 25 cells in logLineToRow order with raw values', () => {
     'N',
     'Clear',
   ]);
+});
+
+test('the license kept on the record prints as its number and status', () => {
+  const event = makeEvent({
+    license_number_on_record: 'ID-123',
+    license_status_on_record: 'expired',
+  });
+  const row = buildRawLogRow(flattenEventsToLogLines([event])[0], ctx);
+  assert.equal(row.length, COLUMNS.length);
+  assert.equal(row[16], 'ID-123', 'the license typed on the form stays in its column');
+  assert.equal(row[17], 'ID-123 (expired)', 'the copied license carries its status');
+
+  const noLicense = makeEvent({ license_status_on_record: 'unlicensed' });
+  const unlicensedRow = buildRawLogRow(flattenEventsToLogLines([noLicense])[0], ctx);
+  assert.equal(unlicensedRow[17], 'unlicensed');
 });
 
 test('blanks are empty strings, date is ISO, REI is a bare number', () => {
@@ -313,7 +336,7 @@ test('blanks are empty strings, date is ISO, REI is a bare number', () => {
     ],
   });
   const row = buildRawLogRow(flattenEventsToLogLines([event])[0], ctx);
-  assert.equal(row.length, 25);
+  assert.equal(row.length, 26);
   assert.equal(row[0], '2026-01-05', 'ISO date, not a formatted one');
   assert.notEqual(row[0], 'Jan 5, 2026');
   assert.equal(row[3], '');
@@ -328,13 +351,14 @@ test('blanks are empty strings, date is ISO, REI is a bare number', () => {
   assert.equal(row[16], '');
   assert.equal(row[17], '');
   assert.equal(row[18], '');
-  assert.equal(row[19], '✗', 'WPS fallback still recorded');
-  assert.equal(row[20], '48');
-  assert.notEqual(row[20], '48h');
-  assert.equal(row[21], '');
+  assert.equal(row[19], '');
+  assert.equal(row[20], '✗', 'WPS fallback still recorded');
+  assert.equal(row[21], '48');
+  assert.notEqual(row[21], '48h');
   assert.equal(row[22], '');
   assert.equal(row[23], '');
   assert.equal(row[24], '');
+  assert.equal(row[25], '');
 });
 
 test('an event with zero products still emits one row with event values', () => {
@@ -347,10 +371,10 @@ test('an event with zero products still emits one row with event values', () => 
   const lines = flattenEventsToLogLines([event]);
   assert.equal(lines.length, 1);
   const row = buildRawLogRow(lines[0], ctx);
-  assert.equal(row.length, 25);
+  assert.equal(row.length, 26);
   assert.equal(row[2], '');
   assert.equal(row[13], 'granular', "the event's own method fills the method cell");
-  assert.equal(row[17], '');
+  assert.equal(row[18], '');
 });
 
 test('empty events array: header only, archive counts zero', () => {

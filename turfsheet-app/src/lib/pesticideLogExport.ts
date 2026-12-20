@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatMethod } from './pesticideOptions';
 import { flattenEventsToLogLines, resolveMethod } from './pesticideApplication';
+import { licenseOnRecordCell } from './licenseOnRecord';
 import {
     archiveToJson,
     buildArchive,
@@ -73,6 +74,7 @@ export const PESTICIDE_LOG_COLUMNS = [
     'Equipment',
     'Applicator',
     'License #',
+    'License on Record',
     'Supervisor',
     'Rec. By',
     'WPS Contact',
@@ -145,6 +147,9 @@ export function logLineToRow(line: PesticideLogLine, staffMembers: Staff[]): str
         event.equipment_used || '--',
         staffName(staffMembers, event.operator_id),
         event.applicator_license || '--',
+        // Card 1d: the license as it stood on the spray date, copied onto the
+        // record once. Blank on records written before the card existed.
+        licenseOnRecordCell(event) || '--',
         // 101.01(n): blank unless an apprentice was supervised.
         event.supervisor_name
             ? `${event.supervisor_name}${event.supervisor_license ? ` (${event.supervisor_license})` : ''}`
@@ -396,6 +401,7 @@ function rawExportContext(staffMembers: Staff[]) {
         staffName: (id?: string | number) => rawStaffName(staffMembers, id),
         resolveMethod,
         formatWpsContact,
+        licenseOnRecordCell,
     };
 }
 
