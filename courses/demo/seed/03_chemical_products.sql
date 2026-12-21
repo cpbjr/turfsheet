@@ -5,6 +5,16 @@
 -- live course, and now reads "confirm jug for this course's turf uses."
 -- Nothing else in the library names a real course or a real person.
 --
+-- The REI column is not trustworthy as it stands. Twenty of these twenty-four
+-- rows carried rei_hours 0, and this app prints a 0 as "no restricted-entry
+-- interval for this mix" on a legal record. Either the export dropped the
+-- column or those rows were never filled. Only Chlorothalonil 720 SFT has been
+-- checked against its own label so far (53883-310, 03/06/2024, 12 hours). Do
+-- not copy an REI across from a sister product: 2,4-D was set to 48 hours on
+-- that habit and Christopher corrected it, because 2,4-D is not a 48 hour REI.
+-- Sourcing is running. See 2026-12-21-brief-chemical-label-values.md in the
+-- vault project folder.
+--
 -- Ids come from the table's sequence, so a fresh build numbers the rows
 -- 1 to 24 in the CSV's order. Later files look products up by name, never
 -- by id.
