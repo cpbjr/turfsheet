@@ -91,6 +91,18 @@ VALUES
 
 SELECT setval(pg_get_serial_sequence('turfsheet.applicator_training', 'id'), 1);
 
+-- 05_pesticide_applications.sql runs before this file, so copy_license_on_record
+-- had no license row to look at and stamped every record 'unlicensed'. Now that
+-- the licenses exist, let the same trigger fill both columns from an UPDATE.
+-- The audit trigger is off around it: a seed builds a state, it does not edit a
+-- record somebody entered, and a demo should not open on 20 fake history rows.
+ALTER TABLE turfsheet.pesticide_applications DISABLE TRIGGER trg_pesticide_applications_audit;
+-- Both columns go back to NULL so the trigger recomputes them: the insert pass
+-- left a status of 'unlicensed' behind, and the trigger only fills a NULL.
+UPDATE turfsheet.pesticide_applications
+   SET license_number_on_record = NULL, license_status_on_record = NULL;
+ALTER TABLE turfsheet.pesticide_applications ENABLE TRIGGER trg_pesticide_applications_audit;
+
 SELECT l.id, s.name, l.license_type, l.license_number, l.period_start,
        l.period_end, l.credits_required,
        coalesce(sup.name, '') AS supervising_professional

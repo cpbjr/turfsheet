@@ -9,7 +9,7 @@ Multi-K GG,FERTILIZER,Haifa,,Potassium Nitrate,,13-0-46,0,,oz/1000sqft,2.00,,,,,
 Crossroad,HERBICIDE,"Agri Star / Albaugh, LLC",,,,,0,,oz/1000sqft,2.00,,,,,,,t
 Spray-007 (SurfPack),SURFACTANT,J.R. Simplot Company,,,,,0,,oz/1000sqft,2.00,,,,,,,t
 "2,4-D Amine 4",HERBICIDE,"Albaugh, LLC",42750-19,"2,4-dichlorophenoxyacetic acid",46.800,,0,,oz/1000sqft,2.00,DANGER,,,,,,t
-Chlorothalonil 720 SFT,FUNGICIDE,Control Solutions Inc. (ADAMA),53883-310,Chlorothalonil,54.000,,0,,oz/1000sqft,2.00,WARNING,,,,,,t
+Chlorothalonil 720 SFT,FUNGICIDE,Control Solutions Inc. (ADAMA),53883-310,Chlorothalonil,54.000,,12,,oz/1000sqft,2.00,WARNING,,,,,,t
 Podium,PGR,"Syngenta Crop Protection, LLC",100-937,Trinexapac-ethyl,11.300,,0,,oz/1000sqft,2.00,CAUTION,,,,,,t
 Glyphosate,HERBICIDE,,,Glyphosate,,,0,,gal/50gal,,CAUTION,,,,,,t
 Tribune,HERBICIDE,Syngenta,,Diquat dibromide,,,0,16.0000,oz/50gal,,CAUTION,,,,,,t
