@@ -10,6 +10,7 @@ import type {
     Staff,
 } from '../../types';
 import { getCurrentWeather } from '../../services/weather';
+import { celsiusToFahrenheit, kmhToMph, whole } from '../../lib/weatherUnits';
 import type { WeatherData } from '../../types/weather';
 import SelectWithOther from '../ui/SelectWithOther';
 import { METHOD_OPTIONS, EQUIPMENT_OPTIONS } from '../../lib/pesticideOptions';
@@ -154,8 +155,11 @@ export default function PesticideForm({
                 course.longitude,
                 course.timezone
             );
-            const tempF = Math.round((data.current.temperature_2m * 9) / 5 + 32);
-            const windMph = Math.round(data.current.wind_speed_10m);
+            const tempF = whole(celsiusToFahrenheit(data.current.temperature_2m));
+            // Open-Meteo answers km/h, and this number both fills the record's
+            // wind field and drives the label wind-limit alert. Unconverted, a
+            // legal 12 mph spray read 19 mph and raised a false violation.
+            const windMph = whole(kmhToMph(data.current.wind_speed_10m));
             const windDir = degreesToCardinal(data.current.wind_direction_10m);
             const humidity = data.current.relative_humidity_2m;
             const desc = weatherCodeToDescription(data.current.weather_code);

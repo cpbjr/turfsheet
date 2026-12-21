@@ -8,6 +8,7 @@ import SprayCalculator from '../components/pesticide/SprayCalculator';
 import { supabase } from '../lib/supabase';
 import { sameId } from '../lib/utils';
 import { formatMethod } from '../lib/pesticideOptions';
+import { measureWithUnit } from '../lib/measure';
 import {
     buildPesticideLogPrintHtml,
     downloadPesticideArchive,
@@ -1146,7 +1147,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Temperature</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.temperature}°F
+                                                {measureWithUnit(selectedApplication.temperature, '°F')}
                                             </p>
                                         </div>
                                     )}
@@ -1154,7 +1155,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Wind Speed</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.wind_speed} mph
+                                                {measureWithUnit(selectedApplication.wind_speed, ' mph')}
                                             </p>
                                         </div>
                                     )}
@@ -1172,7 +1173,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Humidity</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.humidity}%
+                                                {measureWithUnit(selectedApplication.humidity, '%')}
                                             </p>
                                         </div>
                                     )}

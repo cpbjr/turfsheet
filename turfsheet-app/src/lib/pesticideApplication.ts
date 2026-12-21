@@ -8,6 +8,10 @@ import type {
   ProductLineDraft,
 } from '../types';
 
+// The explicit extension keeps this module loadable by the node test runner,
+// which imports the real file rather than a copy.
+import { measureText } from './measure.ts';
+
 /**
  * IDAPA 02.03.03.101.01 requires pesticide records be kept two (2) years.
  * Mirrors the `enforce_pesticide_retention` database trigger so the UI can warn
@@ -66,10 +70,12 @@ export function toEventRow(event: EventDraft): Record<string, unknown> {
     applicator_license: trimOrNull(event.applicator_license),
     recommended_by: intOrNull(event.recommended_by),
     equipment_used: trimOrNull(event.equipment_used),
-    temperature: trimOrNull(event.temperature),
-    wind_speed: trimOrNull(event.wind_speed),
+    // The detail panel and the printed log append these units themselves, so a
+    // typed "4 mph" used to print as "4 mph mph" on a legal record.
+    temperature: trimOrNull(measureText(event.temperature)),
+    wind_speed: trimOrNull(measureText(event.wind_speed)),
     wind_direction: trimOrNull(event.wind_direction),
-    humidity: trimOrNull(event.humidity),
+    humidity: trimOrNull(measureText(event.humidity)),
     weather_conditions: trimOrNull(event.weather_conditions),
     worker_protection_exchange: Boolean(event.worker_protection_exchange),
     worker_protection_requirements: trimOrNull(event.worker_protection_requirements),

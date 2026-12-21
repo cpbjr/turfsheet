@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getCurrentWeather, NO_COORDINATES_MESSAGE } from '../services/weather';
 import { fetchCourseSettings } from '../lib/pesticideData';
+import { celsiusToFahrenheit, kmhToMph, whole } from '../lib/weatherUnits';
 import type { WeatherData } from '../types/weather';
 
 export function CompactWeather() {
@@ -36,11 +37,14 @@ export function CompactWeather() {
 
   if (!weather) return null;
 
-  const temp = Math.round(weather.current.temperature_2m * 9/5 + 32); // Celsius to F
+  const temp = whole(celsiusToFahrenheit(weather.current.temperature_2m));
   const humidity = weather.current.relative_humidity_2m;
-  const windSpeed = Math.round(weather.current.wind_speed_10m);
-  const precipProb = weather.current.precipitation_probability ||
-                     weather.daily.precipitation_probability_max?.[0] || 0;
+  // Open-Meteo answers km/h. Printing that figure with an "mph" label read 34
+  // on a 21 mph morning, next to a weather panel that had converted properly.
+  const windSpeed = whole(kmhToMph(weather.current.wind_speed_10m));
+  // `||` swapped a true 0% for today's maximum and read as rain risk now.
+  const precipProb = weather.current.precipitation_probability ??
+                     weather.daily.precipitation_probability_max?.[0] ?? 0;
   const isRain = precipProb > 50;
 
   // Format sunrise/sunset times

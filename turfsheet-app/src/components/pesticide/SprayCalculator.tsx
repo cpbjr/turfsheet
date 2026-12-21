@@ -3,6 +3,7 @@ import { Calculator, FlaskConical, AlertTriangle, Wind, Thermometer, CloudRain, 
 import { supabase } from '../../lib/supabase';
 import { fetchCourseSettings } from '../../lib/pesticideData';
 import { getCurrentWeather } from '../../services/weather';
+import { celsiusToFahrenheit, kmhToMph, whole } from '../../lib/weatherUnits';
 import type { CalculatorRecordPayload, ChemicalProduct, SprayMixTemplate } from '../../types';
 import type { WeatherData } from '../../types/weather';
 
@@ -83,8 +84,8 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 course.timezone
             );
             setConditions({
-                temp_f: Math.round(data.current.temperature_2m * 9 / 5 + 32),
-                wind_mph: Math.round(data.current.wind_speed_10m),
+                temp_f: whole(celsiusToFahrenheit(data.current.temperature_2m)),
+                wind_mph: whole(kmhToMph(data.current.wind_speed_10m)),
                 wind_direction: degreesToCardinal(data.current.wind_direction_10m),
                 humidity: data.current.relative_humidity_2m,
                 description: weatherCodeToDescription(data.current.weather_code),

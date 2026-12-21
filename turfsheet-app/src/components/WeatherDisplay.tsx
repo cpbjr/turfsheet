@@ -3,6 +3,7 @@ import { Sun, Cloud, CloudRain, Droplets, Wind } from 'lucide-react';
 import type { WeatherData } from '../types/weather';
 import { getCurrentWeather, NO_COORDINATES_MESSAGE } from '../services/weather';
 import { fetchCourseSettings } from '../lib/pesticideData';
+import { celsiusToFahrenheit, kmhToMph, whole } from '../lib/weatherUnits';
 
 export default function WeatherDisplay() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
@@ -79,9 +80,9 @@ export default function WeatherDisplay() {
     );
   }
 
-  const temp = Math.round((weather.current.temperature_2m * 9) / 5 + 32);
+  const temp = whole(celsiusToFahrenheit(weather.current.temperature_2m));
   const humidity = weather.current.relative_humidity_2m;
-  const windSpeed = Math.round(weather.current.wind_speed_10m * 0.621371);
+  const windSpeed = whole(kmhToMph(weather.current.wind_speed_10m));
   const precipitation = weather.current.precipitation_probability || 0;
 
   const sunrise = weather.daily.sunrise[0];

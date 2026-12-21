@@ -22,6 +22,11 @@
 --
 -- Photos are null here. Card and certificate photos arrive through the draft
 -- flow in card 1c, so there is no path to point at yet.
+--
+-- Renata's license is issued in 2021 on purpose, so its period runs
+-- 2022-01-01 to 2026-12-31 and she is the row that expires inside the reminder
+-- window. Without one near-expiry license the expired and expiring states never
+-- render and the demo reads as a feature nobody built.
 
 INSERT INTO turfsheet.applicator_licenses
     (id, staff_id, license_type, license_number, categories, issue_date,
@@ -47,7 +52,7 @@ SELECT v.id,
          DATE '2023-03-10', NULL::integer),
         (3, 4, 'professional', 'ID-PA-2277',
          ARRAY['turf'::text],
-         DATE '2025-01-05', NULL::integer),
+         DATE '2021-01-05', NULL::integer),
         (4, 5, 'professional', 'ID-PA-2381',
          ARRAY['turf'::text, 'aquatic'::text, 'right-of-way'::text],
          DATE '2025-11-01', NULL::integer),
