@@ -1,9 +1,17 @@
--- Demo product library: 24 real label facts, loaded from the CSV beside
--- this file. The CSV was copied from the read-only staging export
+-- Demo product library: 24 label facts, loaded from the CSV beside this
+-- file. The CSV was copied from the read-only staging export
 -- (chemical_products_label_facts.csv, label facts only: no ids, no notes,
 -- no timestamps). One cell was edited: the Vigil warnings text named the
 -- live course, and now reads "confirm jug for this course's turf uses."
 -- Nothing else in the library names a real course or a real person.
+--
+-- EPA registration numbers in this library are INVENTED. The export carried
+-- real numbers, and three of them belonged to other products: 81927-23 is
+-- Alligare Imazapyr 2 SL and 100-937 is Primo MAXX. Christopher ruled
+-- 2026-12-22 that a demonstration does not need real registrations, so the
+-- eight rows that carried a number now carry 99999-01 to 99999-08. A demo
+-- record prints them in element (f) and nothing here is a claim about a real
+-- product. Never copy them into the live library.
 --
 -- The REI column is not trustworthy as it stands. Twenty of these twenty-four
 -- rows carried rei_hours 0, and this app prints a 0 as "no restricted-entry
