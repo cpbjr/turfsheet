@@ -15,6 +15,34 @@ const DEFAULT_TIMEZONE = 'America/Boise';
 const DEFAULT_NUDGE_TIME = '16:00';
 const DEFAULT_RETENTION = 3;
 
+/**
+ * The inventory permission defaults, matching the column defaults in migration
+ * 20261224000000. They fill the screen before the course row has been read, and
+ * they are only a default: the database policy is what decides.
+ */
+export const DEFAULT_INVENTORY_RECEIVE_ROLES: string[] = [
+  'Superintendant',
+  'Assistant Superintendant',
+  'Mechanic',
+  'Senior Staff Member',
+  'Staff Member',
+  'Temporary Staff Member',
+];
+
+/** There is no admin role. The superintendent and assistant superintendent correct. */
+export const DEFAULT_INVENTORY_CORRECT_ROLES: string[] = [
+  'Superintendant',
+  'Assistant Superintendant',
+];
+
+/** Where mix left in the tank can go. The course words these its own way. */
+export const DEFAULT_LEFTOVER_DESTINATIONS: string[] = [
+  'keep for the next spray',
+  'rough',
+  'driving range',
+  'other',
+];
+
 /** What the form holds. Coordinates and numbers stay text until save. */
 export interface CourseSettingsForm {
   course_name: string;
@@ -45,6 +73,44 @@ export interface CourseSettingsRowLike {
   retention_years?: number | null;
   eod_nudge_time?: string | null;
   equipment_defaults?: Record<string, string> | null;
+  /** Staff roles that may receive product. Absent falls back to the defaults. */
+  inventory_receive_roles?: string[] | null;
+  /** Staff roles that may record a shed count. */
+  inventory_correct_roles?: string[] | null;
+  /** Where leftover mix can go. */
+  leftover_destinations?: string[] | null;
+}
+
+/**
+ * The inventory half of the course row, with the column defaults filled in.
+ *
+ * Only a list the course actually set replaces a default, and an empty list is
+ * a course answer too: it means nobody holds that permission. The screen uses
+ * this to hide a button it knows the database would refuse anyway.
+ */
+export interface InventorySettings {
+  receiveRoles: string[];
+  correctRoles: string[];
+  leftoverDestinations: string[];
+}
+
+function roleListOr(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return fallback;
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+/** The inventory permission lists, defaults filled in. */
+export function inventorySettings(
+  row: CourseSettingsRowLike | null | undefined
+): InventorySettings {
+  return {
+    receiveRoles: roleListOr(row?.inventory_receive_roles, DEFAULT_INVENTORY_RECEIVE_ROLES),
+    correctRoles: roleListOr(row?.inventory_correct_roles, DEFAULT_INVENTORY_CORRECT_ROLES),
+    leftoverDestinations: roleListOr(
+      row?.leftover_destinations,
+      DEFAULT_LEFTOVER_DESTINATIONS
+    ),
+  };
 }
 
 export interface CourseSettingsUpdate {

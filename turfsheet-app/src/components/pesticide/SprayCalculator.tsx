@@ -18,7 +18,7 @@ import {
     Truck,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { fetchCourseSettings } from '../../lib/pesticideData';
+import { fetchCourseSettings, fetchInventoryOnHand } from '../../lib/pesticideData';
 import { getCurrentWeather } from '../../services/weather';
 import { celsiusToFahrenheit, kmhToMph, whole } from '../../lib/weatherUnits';
 import {
@@ -29,13 +29,16 @@ import {
     remainingHoles,
     isDryRecipe,
 } from '../../lib/mixMath';
+import { formatOnHand, stockCheck } from '../../lib/stockMath';
 import type { PlanResult } from '../../lib/mixMath';
+import type { StockCheckRow, StockNeed, StockOnHandRow } from '../../lib/stockMath';
 import type {
     CalculatorRecordPayload,
     ChemicalProduct,
     CourseFeatureAcreage,
     CourseSettings,
     HoleGroup,
+    InventoryOnHand,
     Sprayer,
     SprayMixTemplate,
     SpraySurface,
@@ -152,6 +155,8 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
     const [holeGroups, setHoleGroups] = useState<HoleGroup[]>([]);
     const [course, setCourse] = useState<CourseSettings | null>(null);
     const [acreage, setAcreage] = useState<CourseFeatureAcreage[]>([]);
+    /** What the shed holds, per product, read from turfsheet.inventory_on_hand. */
+    const [onHandRows, setOnHandRows] = useState<InventoryOnHand[]>([]);
     const [loading, setLoading] = useState(true);
 
     // Typed answers only. Empty means "use the course default", which is
@@ -259,6 +264,7 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
             const [
                 { data: productRows },
                 settings,
+                stockRows,
             ] = await Promise.all([
                 supabase
                     .from('chemical_products')
@@ -266,10 +272,15 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                     .eq('is_active', true)
                     .order('name'),
                 fetchCourseSettings(),
+                // The stock check is a convenience: a course whose ledger cannot
+                // be read still plans and records. An empty list says "not
+                // counted" rather than pretending the shelf is full.
+                fetchInventoryOnHand().catch(() => [] as InventoryOnHand[]),
             ]);
 
             setProducts(productRows || []);
             setCourse(settings);
+            setOnHandRows(stockRows);
 
             await Promise.all([fetchWeather(), fetchTemplates(), fetchSprayers(), fetchHoleGroups(), fetchAcreage()]);
             setLoading(false);
@@ -776,6 +787,44 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
         setRecordedHoles([]);
         setPlannedHoles(left);
     };
+
+    // ------------------------------------------------------------------
+    // Stock check: needed for the planned holes against what the shed holds.
+    //
+    // It is a read-only comparison. A short product is flagged and never
+    // blocks the plan, the print sheet or the record: the spray happened, or
+    // is going to happen, and the count is what has to catch up.
+    // ------------------------------------------------------------------
+    const stockCheckRows: StockCheckRow[] = useMemo(() => {
+        const totals = plan.ok ? plan.totals : [];
+        if (totals.length === 0) return [];
+
+        const needs: StockNeed[] = totals.map((total) => ({
+            productId: total.productId,
+            needed: total.amount,
+            unit: total.unit,
+        }));
+
+        // A line the calculator could not read is listed so it reads as "not
+        // counted" instead of silently disappearing from the check.
+        for (let i = 0; i < productErrors.length; i++) {
+            needs.push({ productId: null, needed: null, unit: null });
+        }
+
+        const rows: StockOnHandRow[] = onHandRows.map((row) => ({
+            productId: row.product_id,
+            onHand: Number(row.on_hand),
+            stockUnit: row.stock_unit,
+        }));
+        const noMoves = onHandRows
+            .filter((row) => Number(row.move_count) === 0)
+            .map((row) => row.product_id);
+
+        return stockCheck(needs, rows, noMoves);
+    }, [plan, productErrors, onHandRows]);
+
+    const shortCount = stockCheckRows.filter((row) => !row.notCounted && row.shortBy > 0).length;
+    const notCountedCount = stockCheckRows.filter((row) => row.notCounted).length;
 
     if (loading) {
         return (
@@ -1416,6 +1465,121 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                                 </table>
                             </div>
                         </div>
+
+                        {/* Stock check: needed against on hand. Never blocks anything. */}
+                        {stockCheckRows.length > 0 && (
+                            <div>
+                                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                                    <h4 className="text-[0.65rem] font-heading font-black uppercase tracking-widest text-text-secondary">
+                                        Stock check
+                                    </h4>
+                                    <p className="text-xs font-sans text-text-secondary">
+                                        Needed for the {holes.length} hole{holes.length === 1 ? '' : 's'} in this
+                                        plan, against what the shed holds.
+                                    </p>
+                                </div>
+                                <div className="border border-border-color overflow-x-auto">
+                                    <table className="w-full min-w-[620px]">
+                                        <thead>
+                                            <tr className="bg-dashboard-bg text-[0.6rem] font-heading font-black uppercase tracking-widest text-text-secondary">
+                                                <th className="text-left px-4 py-2">Product</th>
+                                                <th className="text-left px-4 py-2">Needed</th>
+                                                <th className="text-left px-4 py-2">On hand</th>
+                                                <th className="text-left px-4 py-2">Short by</th>
+                                                <th className="text-left px-4 py-2">Stock</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {stockCheckRows.map((row, i) => {
+                                                const product =
+                                                    row.productId === null
+                                                        ? undefined
+                                                        : products.find((p) => p.id === row.productId);
+                                                const unit = product?.stock_unit ?? 'lbs';
+                                                const short = !row.notCounted && row.shortBy > 0;
+                                                return (
+                                                    <tr
+                                                        key={`${row.productId ?? 'no-product'}-${i}`}
+                                                        className={`border-t border-border-color ${
+                                                            short ? 'bg-red-50' : ''
+                                                        }`}
+                                                    >
+                                                        <td className="px-4 py-3 text-sm font-sans font-medium text-text-primary">
+                                                            {product?.name ?? 'Line without a product'}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-sm font-sans text-text-secondary">
+                                                            {row.notCounted
+                                                                ? 'not counted'
+                                                                : `${round2(row.needed).toFixed(2)} ${unit}`}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-sm font-sans text-text-secondary">
+                                                            {row.notCounted
+                                                                ? '—'
+                                                                : formatOnHand(
+                                                                      row.onHand,
+                                                                      product?.package_size,
+                                                                      product?.package_name,
+                                                                      unit
+                                                                  )}
+                                                        </td>
+                                                        <td
+                                                            className={`px-4 py-3 text-sm font-sans ${
+                                                                short
+                                                                    ? 'font-heading font-black text-red-700'
+                                                                    : 'text-text-secondary'
+                                                            }`}
+                                                        >
+                                                            {row.notCounted
+                                                                ? '—'
+                                                                : short
+                                                                  ? `${round2(row.shortBy).toFixed(2)} ${unit}`
+                                                                  : 'Covered'}
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <span
+                                                                className={`text-[0.6rem] font-heading font-black uppercase tracking-[0.1em] ${
+                                                                    short
+                                                                        ? 'text-red-700'
+                                                                        : row.notCounted
+                                                                          ? 'text-amber-700'
+                                                                          : 'text-turf-green'
+                                                                }`}
+                                                            >
+                                                                {short
+                                                                    ? 'Short'
+                                                                    : row.notCounted
+                                                                      ? 'Not counted'
+                                                                      : 'OK'}
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div className="mt-3 space-y-1">
+                                    <p className="text-sm font-sans text-text-primary">
+                                        {shortCount === 0
+                                            ? 'What is on hand covers this plan.'
+                                            : `${shortCount} product${
+                                                  shortCount === 1 ? '' : 's'
+                                              } short for this plan.`}
+                                    </p>
+                                    {notCountedCount > 0 && (
+                                        <p className="text-xs font-sans text-amber-800">
+                                            {notCountedCount} line{notCountedCount === 1 ? '' : 's'} not counted:
+                                            no product, no numeric total, a unit that cannot be compared with the
+                                            shelf, or no shed count yet.
+                                        </p>
+                                    )}
+                                    <p className="text-xs font-sans text-text-secondary">
+                                        A short product never blocks the plan or the record. The spray happened:
+                                        the count is what catches up.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
 
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
                             <button

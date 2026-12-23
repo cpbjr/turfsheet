@@ -253,6 +253,45 @@ export type RateUnit = 'oz/1000sqft' | 'lbs/1000sqft' | 'lbs/acre' | 'oz/acre' |
 
 export type SignalWord = 'CAUTION' | 'WARNING' | 'DANGER';
 
+/** The unit a product's stock is counted in. Anything else is refused. */
+export type StockUnit = 'lbs' | 'oz' | 'gal' | 'qt' | 'pt' | 'fl oz';
+
+/** The four ways a product's stock can change. */
+export type StockMoveKind = 'received' | 'sprayed' | 'corrected' | 'reversal';
+
+/** One row of turfsheet.stock_moves. A move is history: never edited, never deleted. */
+export interface StockMove {
+  id: number;
+  product_id: number;
+  occurred_on: string;
+  kind: StockMoveKind;
+  /** Signed, in the product's stock unit. sprayed is negative. */
+  amount: number;
+  staff_id?: number | null;
+  note?: string | null;
+  application_id?: string | null;
+  /** The spray line a sprayed or reversal move came from. */
+  line_id?: string | null;
+  created_at: string;
+}
+
+/** One row of turfsheet.inventory_on_hand: the latest count plus later moves. */
+export interface InventoryOnHand {
+  product_id: number;
+  product_name: string;
+  stock_unit: StockUnit;
+  package_size?: number | null;
+  package_name?: string | null;
+  /** Zero when nobody has counted this product yet. */
+  move_count: number;
+  on_hand: number;
+  last_change_on?: string | null;
+  last_change_at?: string | null;
+  last_kind?: StockMoveKind | null;
+  last_note?: string | null;
+  last_staff_name?: string | null;
+}
+
 export interface ChemicalProduct {
   id: number;
   name: string;
@@ -274,6 +313,14 @@ export interface ChemicalProduct {
   rain_delay_hours?: number;
   notes?: string;
   is_active: boolean;
+  /** The unit the shed counts this product in. Defaults to lbs in the database. */
+  stock_unit?: StockUnit;
+  /** liquid or dry, so an ounce is never guessed. Null until somebody says. */
+  liquid_or_dry?: 'liquid' | 'dry' | null;
+  /** How much one package holds, in stock_unit. Null when packages are not counted. */
+  package_size?: number | null;
+  /** bag, jug, case, tote. */
+  package_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -390,6 +437,12 @@ export interface CourseSettings {
   hole_count?: number;
   /** The course's usual gallons of carrier per acre. Course data. */
   water_rate_gal_per_acre?: number;
+  /** Staff roles that may record a received product. Course data, enforced in the database. */
+  inventory_receive_roles?: string[];
+  /** Staff roles that may record a shed count. Course data, enforced in the database. */
+  inventory_correct_roles?: string[];
+  /** Where mix left in the tank can go, in the order the screen offers them. */
+  leftover_destinations?: string[];
   created_at: string;
   updated_at: string;
 }

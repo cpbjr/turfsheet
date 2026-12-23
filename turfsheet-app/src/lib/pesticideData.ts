@@ -6,10 +6,12 @@ import type { CourseSettingsUpdate } from './courseSettings';
 import type { PesticideAuditRow } from './auditDiff';
 import type {
   CourseSettings,
+  InventoryOnHand,
   PesticideApplicationDraft,
   PesticideApplicationProduct,
   PesticideApplicationWithProducts,
   ProductLineDraft,
+  StockMove,
 } from '../types';
 
 /**
@@ -330,4 +332,131 @@ export function productToLineDraft(p: PesticideApplicationProduct): ProductLineD
     total_used: p.total_used != null ? String(p.total_used) : '',
     total_used_unit: p.total_used_unit || '',
   };
+}
+
+// ============================================================
+// Inventory: the stock ledger, on hand, and the product's package
+// ============================================================
+//
+// On hand is read from turfsheet.inventory_on_hand, never from a stored column.
+// The view applies the rule the ledger is built on: the latest shed count plus
+// every move after it. The page therefore never has to add anything up itself
+// and can never disagree with the database.
+
+/** Every product's on hand, including the ones nobody has counted yet. */
+export async function fetchInventoryOnHand(): Promise<InventoryOnHand[]> {
+  const { data, error } = await supabase
+    .from('inventory_on_hand')
+    .select('*')
+    .order('product_name');
+  if (error) throw error;
+  return (data ?? []) as InventoryOnHand[];
+}
+
+/**
+ * The moves for one product, newest first. Read-only: a move is history, so
+ * there is no edit and no delete here on purpose.
+ */
+export async function fetchStockMoves(productId: number): Promise<StockMove[]> {
+  const { data, error } = await supabase
+    .from('stock_moves')
+    .select('*')
+    .eq('product_id', productId)
+    .order('occurred_on', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return (data ?? []) as StockMove[];
+}
+
+/** What the app may write: a delivery, or a shed count. Nothing else. */
+export interface StockMoveDraft {
+  product_id: number;
+  occurred_on: string;
+  kind: 'received' | 'corrected';
+  /** Positive, in the product's stock unit. A corrected amount may be zero. */
+  amount: number;
+  note?: string | null;
+}
+
+/**
+ * One row per change. The database forces the staff id to the signed-in person
+ * and refuses a kind the caller's role may not write, so a refusal here is a
+ * permission answer, not a client bug.
+ */
+export async function insertStockMove(draft: StockMoveDraft): Promise<void> {
+  const { error } = await supabase.from('stock_moves').insert({
+    product_id: draft.product_id,
+    occurred_on: draft.occurred_on,
+    kind: draft.kind,
+    amount: draft.amount,
+    note: draft.note?.trim() ? draft.note.trim() : null,
+  });
+  if (error) throw error;
+}
+
+/** A plain sentence for a refused or failed move. */
+export function stockMoveErrorMessage(error: unknown, kind: 'received' | 'corrected'): string {
+  const e = (error ?? {}) as { code?: string; message?: string };
+  const message = typeof e.message === 'string' ? e.message.trim() : '';
+  const verb = kind === 'received' ? 'receive product' : 'record a shed count';
+
+  if (
+    e.code === '42501' ||
+    e.code === 'PGRST116' ||
+    /row-level security|permission denied/i.test(message)
+  ) {
+    return `Your role may not ${verb} at this course. Nothing was saved.`;
+  }
+  if (e.code === '23514') {
+    return kind === 'received'
+      ? 'A received amount must be more than zero. Nothing was saved.'
+      : 'A counted quantity cannot be below zero. Nothing was saved.';
+  }
+  if (message !== '') return `Stock was not saved: ${message}`;
+  return 'Stock was not saved. Try again.';
+}
+
+/**
+ * The package a product's stock is counted in. This is a product edit, so it
+ * writes the product row rather than the ledger.
+ */
+export async function updateProductPackage(
+  productId: number,
+  packageSize: number | null,
+  packageName: string | null
+): Promise<void> {
+  const { error } = await supabase
+    .from('chemical_products')
+    .update({
+      package_size: packageSize,
+      package_name: packageName?.trim() ? packageName.trim() : null,
+    })
+    .eq('id', productId);
+  if (error) throw error;
+}
+
+/**
+ * The staff row for a signed-in email.
+ *
+ * current_staff_id() matches the JWT email against lower(login_email), so the
+ * screen uses the same column: the screen's idea of the caller's role and the
+ * database's must not drift apart. The email comes from the session in hand, so
+ * this is one query and no extra auth round trip.
+ */
+export async function fetchStaffByLoginEmail(email: string | null | undefined): Promise<{
+  id: number;
+  name: string;
+  role: string;
+} | null> {
+  const address = (email ?? '').trim();
+  if (address === '') return null;
+
+  const { data, error } = await supabase
+    .from('staff')
+    .select('id, name, role')
+    .ilike('login_email', address)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as { id: number; name: string; role: string } | null) ?? null;
 }
