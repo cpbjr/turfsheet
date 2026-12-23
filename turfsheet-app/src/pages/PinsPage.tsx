@@ -10,6 +10,7 @@ import { GEO_URL, buildGreenIndex } from '@/lib/courseGeometry';
 import type { CourseGeoJson } from '@/lib/courseGeometry';
 import { handoutUrl } from '@/lib/pinSets';
 import { usePinSession } from '@/lib/usePinSession';
+import { fetchCourseSettings } from '@/lib/pesticideData';
 import type { GreenIndex, PinSetStatus } from '@/types/courseMap';
 
 type PinsView = 'library' | 'setup' | 'delivery';
@@ -21,6 +22,8 @@ export default function PinsPage() {
   const [geoReady, setGeoReady] = useState(false);
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
+  /** The course's own name, never a hardcoded one. Empty until it loads, and on any failure. */
+  const [courseName, setCourseName] = useState('');
   const mapRef = useRef<CourseMapHandle | null>(null);
   const deepLinkHandled = useRef<string | null>(null);
 
@@ -37,6 +40,23 @@ export default function PinsPage() {
   }, []);
 
   const pin = usePinSession({ greenIndex, focusHole, flash });
+
+  // The course's name for the heading and the printed sheet. A missing row or a
+  // failed fetch leaves it empty, and the page falls back to a neutral word.
+  useEffect(() => {
+    let cancelled = false;
+    fetchCourseSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        setCourseName((settings?.course_name ?? '').trim());
+      })
+      .catch(() => {
+        if (!cancelled) setCourseName('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load course geometry once (no Google Maps required for table/library).
   useEffect(() => {
@@ -102,6 +122,7 @@ export default function PinsPage() {
         greenIndex={greenIndex}
         tokenUrl={pin.session.publicToken ? handoutUrl(pin.session.publicToken) : ''}
         readOnly={pin.readOnlyHandout}
+        courseName={courseName}
         onBackToMap={() => {
           pin.setPrinting(false);
           setView('delivery');
@@ -121,7 +142,7 @@ export default function PinsPage() {
             Pin Sheets
           </h2>
           <p className="text-text-secondary text-sm font-sans mt-0.5">
-            Plan, set, and deliver Banbury pin sheets · yards table or map
+            Plan, set, and deliver {courseName || 'course'} pin sheets · yards table or map
           </p>
         </div>
 

@@ -4,13 +4,16 @@ import {
   MapPin, Flag, FlaskConical, Droplets, FileText,
   GraduationCap, Settings, LogOut, Tractor
 } from 'lucide-react';
+import { pageAllowed } from '@/lib/courseConfig';
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
+  /** The pages this deploy shows. Absent or empty means every page. */
+  allowedPages?: string[];
 }
 
-export default function Sidebar({ isOpen, onClose }: SidebarProps) {
+export default function Sidebar({ isOpen, onClose, allowedPages }: SidebarProps) {
   const location = useLocation();
 
   const topNav = [
@@ -36,6 +39,11 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   // Pinned to the bottom of the rail rather than living in bottomNav. The nav content runs
   // ~870px, so on viewports under that the tail was clipped and Logout could not be reached.
   const logoutItem = { id: 'logout', icon: LogOut, label: 'Logout', path: '/logout' };
+
+  // A course config may narrow the app to a few pages. Logout is not a page, so it
+  // is never filtered: there must always be a way out.
+  const shownTopNav = topNav.filter((item) => pageAllowed(allowedPages, item.id));
+  const shownBottomNav = bottomNav.filter((item) => pageAllowed(allowedPages, item.id));
 
   const isActive = (path: string) => {
     if (path === '/' && location.pathname === '/') return true;
@@ -64,7 +72,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           <div className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* Top Section */}
             <div className="flex flex-col items-center gap-3 md:gap-4">
-              {topNav.map((item) => (
+              {shownTopNav.map((item) => (
                 <Link
                   key={item.id}
                   to={item.path}
@@ -77,12 +85,14 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
               ))}
             </div>
 
-            {/* Separator */}
-            <div className="w-6 border-t border-white/30 mx-auto" />
+            {/* Separator — only when there is something below it to separate */}
+            {shownBottomNav.length > 0 && (
+              <div className="w-6 border-t border-white/30 mx-auto" />
+            )}
 
             {/* Bottom Section */}
             <div className="flex flex-col items-center gap-3 md:gap-4 mb-2">
-              {bottomNav.map((item) => (
+              {shownBottomNav.map((item) => (
                 <Link
                   key={item.id}
                   to={item.path}

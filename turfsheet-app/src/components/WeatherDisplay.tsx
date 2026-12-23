@@ -1,19 +1,33 @@
 import { useState, useEffect } from 'react';
 import { Sun, Cloud, CloudRain, Droplets, Wind } from 'lucide-react';
 import type { WeatherData } from '../types/weather';
-import { getCurrentWeather } from '../services/weather';
+import { getCurrentWeather, NO_COORDINATES_MESSAGE } from '../services/weather';
+import { fetchCourseSettings } from '../lib/pesticideData';
+import { celsiusToFahrenheit, kmhToMph, whole } from '../lib/weatherUnits';
 
 export default function WeatherDisplay() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [noCoordinates, setNoCoordinates] = useState(false);
 
   useEffect(() => {
     const fetchWeather = async () => {
       try {
         setLoading(true);
         setError(null);
-        const data = await getCurrentWeather();
+        setNoCoordinates(false);
+        // Coordinates and timezone are the course's, not a constant in weather.ts.
+        const course = await fetchCourseSettings();
+        if (!course || course.latitude == null || course.longitude == null) {
+          setNoCoordinates(true);
+          return;
+        }
+        const data = await getCurrentWeather(
+          course.latitude,
+          course.longitude,
+          course.timezone
+        );
         setWeather(data);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch weather');
@@ -39,6 +53,20 @@ export default function WeatherDisplay() {
     );
   }
 
+  if (noCoordinates) {
+    return (
+      <div className="bg-white rounded shadow p-4 border border-border-color">
+        <div className="flex items-center justify-center h-32">
+          <div className="text-center">
+            <p className="text-xs text-text-secondary font-semibold">
+              {NO_COORDINATES_MESSAGE}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (error || !weather) {
     return (
       <div className="bg-white rounded shadow p-4 border border-border-color">
@@ -52,9 +80,9 @@ export default function WeatherDisplay() {
     );
   }
 
-  const temp = Math.round((weather.current.temperature_2m * 9) / 5 + 32);
+  const temp = whole(celsiusToFahrenheit(weather.current.temperature_2m));
   const humidity = weather.current.relative_humidity_2m;
-  const windSpeed = Math.round(weather.current.wind_speed_10m * 0.621371);
+  const windSpeed = whole(kmhToMph(weather.current.wind_speed_10m));
   const precipitation = weather.current.precipitation_probability || 0;
 
   const sunrise = weather.daily.sunrise[0];

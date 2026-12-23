@@ -15,6 +15,8 @@ interface PrintSheetProps {
   tokenUrl: string;
   /** Read-only handout arrives via ?pinToken= and has nothing to go back to. */
   readOnly: boolean;
+  /** The course's own name for the header and the printed sheet. */
+  courseName?: string;
   onBackToMap: () => void;
   onPublicLink: () => void;
 }
@@ -29,6 +31,7 @@ export default function PrintSheet({
   greenIndex,
   tokenUrl,
   readOnly,
+  courseName,
   onBackToMap,
   onPublicLink,
 }: PrintSheetProps) {
@@ -48,6 +51,7 @@ export default function PrintSheet({
       avoid: session.avoid,
       greenIndex,
       tokenUrl: tokenUrl || '',
+      courseName,
       autoPrint: true,
     });
     if (!result.ok) {
@@ -101,7 +105,7 @@ export default function PrintSheet({
       <div className="print-sheet">
         <header className="ps-header">
           <div>
-            <h1>BanBury Golf Course</h1>
+            <h1>{courseName || 'Golf Course'}</h1>
             <p className="ps-sub">
               {label} · {formatPlayDate(playDate)} · start {session.startHole} · {setCount}/18
             </p>

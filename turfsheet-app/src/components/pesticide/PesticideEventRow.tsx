@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatMethod } from '../../lib/pesticideOptions';
 import { productSummary, resolveMethod } from '../../lib/pesticideApplication';
 import { isTomSource } from '../../lib/entrySource';
+import { licenseOnRecord } from '../../lib/licenseOnRecord';
 import type { PesticideApplicationWithProducts } from '../../types';
 
 interface PesticideEventRowProps {
@@ -21,6 +22,9 @@ export default function PesticideEventRow({
 }: PesticideEventRowProps) {
     const products = event.products ?? [];
     const multi = products.length > 1;
+    // Card 1d: the license the database kept on the record. An expired or absent
+    // license never blocks a save (rule 1), so the row carries the flag instead.
+    const keptLicense = licenseOnRecord(event);
 
     const formatDate = (dateStr: string) => {
         const date = new Date(dateStr + 'T00:00:00');
@@ -66,6 +70,16 @@ export default function PesticideEventRow({
                             title="Written by Old Tom from a photo, voice note or text, and confirmed in Telegram"
                         >
                             Tom
+                        </span>
+                    ) : null}
+                    {/* The license kept on the record. An expired or absent
+                        license saves and is flagged, never refused (rule 1). */}
+                    {keptLicense.flag ? (
+                        <span
+                            className="ml-2 align-middle text-[0.55rem] font-heading font-black uppercase tracking-widest text-amber-800 border border-amber-300 bg-amber-50 rounded px-1 py-0.5"
+                            title={keptLicense.flag}
+                        >
+                            {keptLicense.isExpired ? 'License expired' : 'No license'}
                         </span>
                     ) : null}
                 </span>

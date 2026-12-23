@@ -22,6 +22,13 @@ export interface LogCsvContext {
     product?: PesticideLogLine['product']
   ) => string | undefined;
   formatWpsContact: (event: PesticideLogLine['event']) => string;
+  /**
+   * The license kept on the record, as one cell: the number with its status,
+   * "unlicensed", or empty. Supplied by the caller for the same reason as the
+   * other functions here: this module takes no runtime imports, so node can
+   * load it in the export tests.
+   */
+  licenseOnRecordCell: (event: PesticideLogLine['event']) => string;
 }
 
 function text(value: unknown): string {
@@ -40,7 +47,7 @@ export function csvField(value: unknown): string {
 }
 
 /**
- * One raw log row: event context + a single product line, same 25 columns in the
+ * One raw log row: event context + a single product line, same 26 columns in the
  * same order as logLineToRow (pesticideLogExport.ts) so CSV and print agree
  * column by column. Blanks are empty strings here, never the print "--" fill.
  */
@@ -69,6 +76,7 @@ export function buildRawLogRow(line: PesticideLogLine, ctx: LogCsvContext): stri
     text(event.equipment_used),
     text(ctx.staffName(event.operator_id)),
     text(event.applicator_license),
+    text(ctx.licenseOnRecordCell(event)),
     supervisor,
     text(ctx.staffName(event.recommended_by)),
     text(ctx.formatWpsContact(event)),

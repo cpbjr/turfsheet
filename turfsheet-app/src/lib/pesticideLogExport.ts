@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatMethod } from './pesticideOptions';
 import { flattenEventsToLogLines, resolveMethod } from './pesticideApplication';
+import { licenseOnRecordCell } from './licenseOnRecord';
 import {
     archiveToJson,
     buildArchive,
@@ -9,6 +10,11 @@ import {
     buildRawLogRow,
 } from './pesticideExportData';
 import { sameId } from './utils';
+import {
+    DEFAULT_RETENTION_YEARS,
+    buildPesticideLogFilename,
+    complianceFooter,
+} from './logFilename';
 import type {
     CourseSettings,
     PesticideApplicationWithProducts,
@@ -40,8 +46,15 @@ export function formatCourseLocation(course?: CourseSettings | null): string {
 }
 
 /** Footer citation. Kept in one place so both export paths cannot drift apart. */
-export const COMPLIANCE_FOOTER =
-    'Records maintained per IDAPA 02.03.03.101 (authority: Idaho Code § 22-3421) | Retain minimum 2 years';
+export { buildPesticideLogFilename, complianceFooter, slugifyCourseName } from './logFilename';
+
+/** The retention the course is set to, or the fallback when it is not loaded. */
+function retentionYearsFor(course?: CourseSettings | null): number {
+    const years = course?.retention_years;
+    return typeof years === 'number' && Number.isFinite(years) && years > 0
+        ? years
+        : DEFAULT_RETENTION_YEARS;
+}
 
 export const PESTICIDE_LOG_COLUMNS = [
     'Date',
@@ -61,6 +74,7 @@ export const PESTICIDE_LOG_COLUMNS = [
     'Equipment',
     'Applicator',
     'License #',
+    'License on Record',
     'Supervisor',
     'Rec. By',
     'WPS Contact',
@@ -133,6 +147,9 @@ export function logLineToRow(line: PesticideLogLine, staffMembers: Staff[]): str
         event.equipment_used || '--',
         staffName(staffMembers, event.operator_id),
         event.applicator_license || '--',
+        // Card 1d: the license as it stood on the spray date, copied onto the
+        // record once. Blank on records written before the card existed.
+        licenseOnRecordCell(event) || '--',
         // 101.01(n): blank unless an apprentice was supervised.
         event.supervisor_name
             ? `${event.supervisor_name}${event.supervisor_license ? ` (${event.supervisor_license})` : ''}`
@@ -155,28 +172,6 @@ export function escapeHtml(value: unknown): string {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-}
-
-export function buildPesticideLogFilename(
-    dateFrom?: string,
-    dateTo?: string,
-    ext = 'pdf'
-): string {
-    const iso = (s: string) => s.replace(/[^\d-]/g, '');
-    if (dateFrom && dateTo) {
-        return `Banbury-Pesticide-Log_${iso(dateFrom)}_to_${iso(dateTo)}.${ext}`;
-    }
-    if (dateFrom) {
-        return `Banbury-Pesticide-Log_from_${iso(dateFrom)}.${ext}`;
-    }
-    if (dateTo) {
-        return `Banbury-Pesticide-Log_to_${iso(dateTo)}.${ext}`;
-    }
-    const today = new Date();
-    const y = today.getFullYear();
-    const m = String(today.getMonth() + 1).padStart(2, '0');
-    const d = String(today.getDate()).padStart(2, '0');
-    return `Banbury-Pesticide-Log_${y}-${m}-${d}.${ext}`;
 }
 
 export function subtitleForLog(
@@ -259,7 +254,7 @@ export function buildPesticideLogPrintHtml(
             : ''
     }
     <div class="subtitle">${escapeHtml(subtitleForLog(events.length, logLines.length, opts?.dateFrom, opts?.dateTo, today))}</div>
-    <div class="compliance">${escapeHtml(COMPLIANCE_FOOTER)}</div>
+    <div class="compliance">${escapeHtml(complianceFooter(retentionYearsFor(opts?.course)))}</div>
     <table>
         <thead><tr>${headers}</tr></thead>
         <tbody>${rows}</tbody>
@@ -322,7 +317,7 @@ export function downloadPesticideLogPdf(
     doc.setFontSize(7);
     doc.setTextColor(102);
     doc.setFont('helvetica', 'italic');
-    doc.text(COMPLIANCE_FOOTER, pageWidth / 2, cursorY, { align: 'center' });
+    doc.text(complianceFooter(retentionYearsFor(opts?.course)), pageWidth / 2, cursorY, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(0);
 
@@ -375,7 +370,7 @@ export function downloadPesticideLogPdf(
         },
     });
 
-    doc.save(buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo));
+    doc.save(buildPesticideLogFilename(opts?.course?.course_name, opts?.dateFrom, opts?.dateTo));
 }
 
 export interface PesticideExportOptions {
@@ -406,6 +401,7 @@ function rawExportContext(staffMembers: Staff[]) {
         staffName: (id?: string | number) => rawStaffName(staffMembers, id),
         resolveMethod,
         formatWpsContact,
+        licenseOnRecordCell,
     };
 }
 
@@ -437,7 +433,7 @@ export function downloadPesticideLogCsv(
     downloadTextFile(
         csv,
         'text/csv;charset=utf-8',
-        buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo, 'csv')
+        buildPesticideLogFilename(opts?.course?.course_name, opts?.dateFrom, opts?.dateTo, 'csv')
     );
 }
 
@@ -463,6 +459,6 @@ export function downloadPesticideArchive(
     downloadTextFile(
         archiveToJson(archive),
         'application/json',
-        buildPesticideLogFilename(opts?.dateFrom, opts?.dateTo, 'json')
+        buildPesticideLogFilename(opts?.course?.course_name, opts?.dateFrom, opts?.dateTo, 'json')
     );
 }

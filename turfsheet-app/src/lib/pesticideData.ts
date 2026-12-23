@@ -1,6 +1,8 @@
 import { supabase } from './supabase';
 import { fetchAllPages } from './pesticidePaging';
+import { newKey } from './clientKey';
 import { toEventRow, toProductRow } from './pesticideApplication';
+import type { CourseSettingsUpdate } from './courseSettings';
 import type { PesticideAuditRow } from './auditDiff';
 import type {
   CourseSettings,
@@ -25,6 +27,48 @@ export async function fetchCourseSettings(): Promise<CourseSettings | null> {
   return data ?? null;
 }
 
+/**
+ * The state's minimum retention, from turfsheet.state_rules. Null when the
+ * state is not in the table (or there is none), which leaves the schema floor
+ * of 2 years as the only limit.
+ */
+export async function fetchStateRetentionMinimum(
+  state?: string | null
+): Promise<number | null> {
+  const code = (state ?? '').trim().toUpperCase();
+  if (code === '') return null;
+
+  const { data, error } = await supabase
+    .from('state_rules')
+    .select('retention_min_years')
+    .eq('state', code)
+    .maybeSingle();
+  if (error) throw error;
+
+  const years = (data as { retention_min_years?: number } | null)?.retention_min_years;
+  return typeof years === 'number' ? years : null;
+}
+
+/**
+ * Save the singleton course row (id 1) and read it back.
+ *
+ * The retention floor is enforced twice: the validator refuses before the call,
+ * and the table's trigger refuses the write. A duplicate or invalid value
+ * therefore never lands, and the caller shows the plain message.
+ */
+export async function saveCourseSettings(
+  update: CourseSettingsUpdate
+): Promise<CourseSettings> {
+  const { data, error } = await supabase
+    .from('course_settings')
+    .update(update)
+    .eq('id', 1)
+    .select()
+    .single();
+  if (error) throw error;
+  return data as CourseSettings;
+}
+
 /** Nested select: one event row + ordered product lines. */
 export const APPLICATION_SELECT = `
   id, application_date, application_time, area_applied, area_size, method, operator_id,
@@ -34,10 +78,13 @@ export const APPLICATION_SELECT = `
   notes, created_at, updated_at,
   entry_source, source_media_path, source_transcript,
   confirmed_by_staff_id, confirmed_at, confirmed_via,
+  license_number_on_record, license_status_on_record,
+  holes, surfaces, acres, gallons_mixed, gallons_sprayed, tank_count,
   products:pesticide_application_products (
     id, application_id, line_number, product_name, epa_registration_number, active_ingredient,
     manufacturer, epa_lot_number, application_rate, rate_unit, total_amount_used,
-    amount_per_tank, rei_hours, target_pest, method, created_at, updated_at
+    amount_per_tank, rei_hours, target_pest, method, created_at, updated_at,
+    product_id, total_used, total_used_unit
   )
 `;
 
@@ -113,17 +160,26 @@ export async function fetchApplicationHistory(
  *
  * entry_source 'form' is set here, on the write payload only. toEventRow stays
  * free of provenance so an edit can never rewrite a Tom record's source.
+ *
+ * The returned row carries the two license columns the trigger in card 1d
+ * filled in, so the page can say what was kept on the record without a second
+ * read. They are null when the trigger could not name a license, which is what
+ * a record with no operator looks like.
  */
 export async function insertPesticideApplication(
   draft: PesticideApplicationDraft
-): Promise<string> {
+): Promise<{
+  id: string;
+  license_number_on_record: string | null;
+  license_status_on_record: string | null;
+}> {
   const productRows = draft.lines.map((line, i) => toProductRow(line, i + 1));
 
   const eventRow = { ...toEventRow(draft.event), entry_source: 'form' as const };
   const { data: parent, error: parentError } = await supabase
     .from('pesticide_applications')
     .insert(eventRow)
-    .select('id')
+    .select('id, license_number_on_record, license_status_on_record')
     .single();
 
   if (parentError) throw parentError;
@@ -140,7 +196,11 @@ export async function insertPesticideApplication(
     throw linesError;
   }
 
-  return applicationId;
+  return {
+    id: applicationId,
+    license_number_on_record: (parent.license_number_on_record as string | null) ?? null,
+    license_status_on_record: (parent.license_status_on_record as string | null) ?? null,
+  };
 }
 
 /**
@@ -234,6 +294,12 @@ export function eventToDraft(
       supervisor_name: event.supervisor_name || '',
       supervisor_license: event.supervisor_license || '',
       notes: event.notes || '',
+      holes: event.holes ?? [],
+      surfaces: event.surfaces ?? [],
+      acres: event.acres != null ? String(event.acres) : '',
+      gallons_mixed: event.gallons_mixed != null ? String(event.gallons_mixed) : '',
+      gallons_sprayed: event.gallons_sprayed != null ? String(event.gallons_sprayed) : '',
+      tank_count: event.tank_count != null ? String(event.tank_count) : '',
     },
     lines: (event.products ?? [])
       .slice()
@@ -244,7 +310,9 @@ export function eventToDraft(
 
 export function productToLineDraft(p: PesticideApplicationProduct): ProductLineDraft {
   return {
-    key: crypto.randomUUID(),
+    // Client-only React key: guarded so a plain http LAN URL, where crypto has
+    // no randomUUID, does not throw while an old record is being opened.
+    key: newKey(),
     id: p.id,
     product_name: p.product_name || '',
     epa_registration_number: p.epa_registration_number || '',
@@ -258,5 +326,8 @@ export function productToLineDraft(p: PesticideApplicationProduct): ProductLineD
     rei_hours: p.rei_hours != null ? String(p.rei_hours) : '',
     target_pest: p.target_pest || '',
     method: p.method || '',
+    product_id: p.product_id ?? null,
+    total_used: p.total_used != null ? String(p.total_used) : '',
+    total_used_unit: p.total_used_unit || '',
   };
 }

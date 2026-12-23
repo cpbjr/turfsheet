@@ -8,6 +8,7 @@ import SprayCalculator from '../components/pesticide/SprayCalculator';
 import { supabase } from '../lib/supabase';
 import { sameId } from '../lib/utils';
 import { formatMethod } from '../lib/pesticideOptions';
+import { measureWithUnit } from '../lib/measure';
 import {
     buildPesticideLogPrintHtml,
     downloadPesticideArchive,
@@ -19,6 +20,7 @@ import { buildReiNoticeHtml } from '../lib/reiNoticePrint';
 import { buildHistory, formatAuditValue, labelField } from '../lib/auditDiff';
 import type { AuditEntry } from '../lib/auditDiff';
 import { confirmationLine, entrySourceLabel, isTomSource } from '../lib/entrySource';
+import { licenseOnRecord } from '../lib/licenseOnRecord';
 import {
     deletePesticideApplication,
     fetchApplicationHistory,
@@ -90,6 +92,11 @@ export default function PesticidePage() {
         null
     );
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
+    /**
+     * True when the saved record carried an expired or absent license, so the
+     * banner says so in amber rather than reading like ordinary success.
+     */
+    const [statusFlag, setStatusFlag] = useState(false);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     // The REI clock is minute-granular; a 60 s tick keeps the banner and the
     // detail panel honest without re-rendering the log every second.
@@ -152,16 +159,26 @@ export default function PesticidePage() {
         try {
             setError(null);
             setStatusMessage(null);
-            await insertPesticideApplication(draft);
+            setStatusFlag(false);
+            const saved = await insertPesticideApplication(draft);
             await refreshApplications();
             setIsAddModalOpen(false);
             setCalculatorPrefill(null);
             const n = draft.lines.length;
-            setStatusMessage(
+            const base =
                 n > 1
                     ? `Recorded application with ${n} products.`
-                    : 'Recorded application.'
-            );
+                    : 'Recorded application.';
+            // Card 1d: what the database kept on the record, said in the same
+            // breath as the save. An expired or absent license never blocks the
+            // save (rule 1), so this line is where the flag is read.
+            const kept = licenseOnRecord(saved);
+            if (!kept.copied) {
+                setStatusMessage(base);
+                return;
+            }
+            setStatusMessage([base, kept.flag ?? `License on record: ${kept.label}.`].join(' '));
+            setStatusFlag(kept.flag !== null);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to record application';
             setError(message);
@@ -344,7 +361,7 @@ export default function PesticidePage() {
         const printWindow = window.open('', '_blank');
         if (!printWindow) {
             setStatusMessage(
-                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+                `Pop-up blocked — allow pop-ups for ${window.location.host} to print the log.`
             );
             return;
         }
@@ -404,7 +421,7 @@ export default function PesticidePage() {
         const printWindow = window.open('', '_blank');
         if (!printWindow) {
             setStatusMessage(
-                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+                `Pop-up blocked — allow pop-ups for ${window.location.host} to print the REI notice.`
             );
             return;
         }
@@ -541,6 +558,8 @@ export default function PesticidePage() {
         : undefined;
     const selectedClock = selectedApplication ? reiClearAt(selectedApplication) : null;
     const selectedStatus = selectedClock ? reiStatus(selectedClock, now) : null;
+    /** The license the database kept on this record, if it kept one. */
+    const selectedLicenseKept = selectedApplication ? licenseOnRecord(selectedApplication) : null;
 
     // Deliberately the FULL list, not `filteredApplications`: a date filter
     // must not hide an area that is still closed. Memoised on the list and the
@@ -724,12 +743,28 @@ export default function PesticidePage() {
 
                     <div className="-mt-2">
                         {statusMessage && (
-                            <div className="mx-0 mb-3 px-4 py-3 bg-green-50 border border-green-200 text-green-900 text-sm font-sans">
+                            <div
+                                className={
+                                    statusFlag
+                                        ? 'mx-0 mb-3 px-4 py-3 bg-amber-50 border border-amber-300 text-amber-900 text-sm font-sans'
+                                        : 'mx-0 mb-3 px-4 py-3 bg-green-50 border border-green-200 text-green-900 text-sm font-sans'
+                                }
+                            >
+                                {statusFlag && (
+                                    <AlertTriangle
+                                        size={16}
+                                        className="inline-block mr-1 -mt-0.5"
+                                        aria-hidden="true"
+                                    />
+                                )}
                                 {statusMessage}
                                 <button
                                     type="button"
                                     className="ml-3 underline text-green-800"
-                                    onClick={() => setStatusMessage(null)}
+                                    onClick={() => {
+                                        setStatusMessage(null);
+                                        setStatusFlag(false);
+                                    }}
                                 >
                                     Dismiss
                                 </button>
@@ -956,6 +991,26 @@ export default function PesticidePage() {
                                     </p>
                                 </div>
                             )}
+                            {selectedLicenseKept && selectedLicenseKept.copied && (
+                                <div>
+                                    <label className={detailLabelClasses}>
+                                        License on record
+                                    </label>
+                                    <p className="text-sm text-text-primary">
+                                        {selectedLicenseKept.label}
+                                    </p>
+                                    {selectedLicenseKept.flag && (
+                                        <p className="mt-1 text-xs font-sans text-amber-800 flex items-start gap-1">
+                                            <AlertTriangle
+                                                size={13}
+                                                className="mt-0.5 shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                            <span>{selectedLicenseKept.flag}</span>
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                             <div>
                                 <label className={detailLabelClasses}>
                                     REI (longest in mix)
@@ -1092,7 +1147,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Temperature</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.temperature}°F
+                                                {measureWithUnit(selectedApplication.temperature, '°F')}
                                             </p>
                                         </div>
                                     )}
@@ -1100,7 +1155,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Wind Speed</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.wind_speed} mph
+                                                {measureWithUnit(selectedApplication.wind_speed, ' mph')}
                                             </p>
                                         </div>
                                     )}
@@ -1118,7 +1173,7 @@ export default function PesticidePage() {
                                         <div>
                                             <label className={detailLabelClasses}>Humidity</label>
                                             <p className="text-sm text-text-primary">
-                                                {selectedApplication.humidity}%
+                                                {measureWithUnit(selectedApplication.humidity, '%')}
                                             </p>
                                         </div>
                                     )}

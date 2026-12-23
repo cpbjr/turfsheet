@@ -1,0 +1,18 @@
+# Nothing generated for a course database belongs in git.
+# Real secrets live in /home/wpauser/.config/turfsheet-demo/, outside the repo.
+*.env
+.env
+.env.*
+*.password
+*password*.txt
+*keys*.env
+*keys*.json
+demo-users.txt
+*.pem
+*.key
+
+# Supabase CLI scratch state inside the demo project folder.
+# Patterns here are relative to courses/.
+demo/supabase/.temp/
+demo/supabase/.branches/
+demo/supabase/.env

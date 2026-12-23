@@ -26,6 +26,7 @@ import type {
   PinSession,
   PinSetSummary,
 } from '@/types/courseMap';
+import { fetchCourseSettings } from '@/lib/pesticideData';
 
 export default function MapsPage() {
   const mapRef = useRef<CourseMapHandle | null>(null);
@@ -35,6 +36,8 @@ export default function MapsPage() {
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
   const [greenIndex, setGreenIndex] = useState<GreenIndex>({});
+  /** The course's own name, never a hardcoded one. Empty until it loads, and on any failure. */
+  const [courseName, setCourseName] = useState('');
 
   /** Pins layer: default OFF; when ON, show one chosen sheet read-only. */
   const [showPinsLayer, setShowPinsLayer] = useState(false);
@@ -54,6 +57,23 @@ export default function MapsPage() {
   const handleHoleFilterChange = useCallback((value: string) => {
     setHoleFilter(value);
     mapRef.current?.focusHoleFilter(value);
+  }, []);
+
+  // The course's name for the heading and the printed sheet. A missing row or a
+  // failed fetch leaves it empty, and the page falls back to a neutral word.
+  useEffect(() => {
+    let cancelled = false;
+    fetchCourseSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        setCourseName((settings?.course_name ?? '').trim());
+      })
+      .catch(() => {
+        if (!cancelled) setCourseName('');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Load scheduled/active sets for the read-only picker
@@ -144,6 +164,7 @@ export default function MapsPage() {
         greenIndex={greenIndex}
         tokenUrl={handoutSession.publicToken ? handoutUrl(handoutSession.publicToken) : ''}
         readOnly
+        courseName={courseName}
         onBackToMap={() => {
           setPrinting(false);
           setHandoutSession(null);
@@ -166,7 +187,7 @@ export default function MapsPage() {
               Course Maps
             </h2>
             <p className="text-text-secondary text-sm font-sans mt-0.5">
-              BanBury ops map · layers + irrigation · not a survey
+              {courseName || 'Course'} ops map · layers + irrigation · not a survey
             </p>
           </div>
           <Link

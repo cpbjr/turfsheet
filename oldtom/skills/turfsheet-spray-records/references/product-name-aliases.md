@@ -15,7 +15,7 @@ Resolve before insert. Prefer `GET chemical_products` and match case-insensitive
 | KNO3, KNO₃, potassium nitrate | Multi-K GG | FERTILIZER | 6 | Haifa 13-0-46 |
 | urea, prilled urea | 46-0-0 Prilled Nitrogen | FERTILIZER | 7 | |
 | Rapture | Rapture | OTHER | 21 | Brand/type TBD from bag |
-| Rely III, Rely 3 | Rely III | HERBICIDE | 22 | AI assumed glufosinate family — confirm jug |
+| Rely III, Rely 3 | Rely III | SURFACTANT | 22 | Simplot soil surfactant, not a herbicide; no EPA number on its label |
 | Vigil, VIGIL | Vigil | FUNGICIDE | 23 | Innvictis propiconazole EC; EPA 89168-14-89391; REI 12h |
 | FeSO4, FeSO₄, ferrous sulfate, iron sulfate | Extreme Green 20 (preferred when bag is Colorpak) or Ferrous Sulfate | IRON_SUPPLEMENT | 5 / 24 | Banbury Colorpak bag = Extreme Green 20; id 24 generic fallback |
 | mini eagle, mini eagle perfection, perfection mini eagle | Perfection Mini Eagle 25-0-15 | FERTILIZER | 18 | 25-0-15 mini prill; EPA usually null; catalog default 2.0 lbs/1000sqft |

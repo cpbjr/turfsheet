@@ -15,6 +15,7 @@ assert.equal(entrySourceLabel('form'), 'Typed');
 assert.equal(entrySourceLabel('tom_photo'), 'Old Tom, from a photo');
 assert.equal(entrySourceLabel('tom_voice'), 'Old Tom, from a voice note');
 assert.equal(entrySourceLabel('tom_text'), 'Old Tom, from a text');
+assert.equal(entrySourceLabel('email'), 'Emailed');
 
 // A record from before source tracking says so, and so does a missing value.
 assert.equal(entrySourceLabel(null), 'Before source tracking.');

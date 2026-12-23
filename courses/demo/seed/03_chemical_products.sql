@@ -1,0 +1,48 @@
+-- Demo product library: 24 label facts, loaded from the CSV beside this
+-- file. The CSV was copied from the read-only staging export
+-- (chemical_products_label_facts.csv, label facts only: no ids, no notes,
+-- no timestamps). Two rows were edited since: the Vigil warnings text named
+-- the live course and now reads "confirm jug for this course's turf uses.",
+-- and Rely III was corrected from a glufosinate herbicide to the Simplot soil
+-- surfactant it is (see the REI note below). Nothing else in the library names
+-- a real course or a real person.
+--
+-- EPA registration numbers in this library are INVENTED. The export carried
+-- real numbers, and three of them belonged to other products: 81927-23 is
+-- Alligare Imazapyr 2 SL and 100-937 is Primo MAXX. Christopher ruled
+-- 2026-12-22 that a demonstration does not need real registrations, so the
+-- eight rows that carried a number now carry 99999-01 to 99999-08. A demo
+-- record prints them in element (f) and nothing here is a claim about a real
+-- product. Never copy them into the live library.
+--
+-- REI in this library is a DEMO VALUE, not a label read. Christopher ruled
+-- 2026-12-22 that the demo course can carry a best guess. Four values were
+-- read off labels on 2026-12-21 and stay as read: Chlorothalonil 720 SFT 12,
+-- Quali-Pro Tebuconazole 3.6F 12, Vigil 12, SeClear G 48. The rest:
+--   Tribune 24 comes from the diquat dibromide label.
+--   Rely III is NOT 12 and NOT an herbicide. It is a Simplot soil surfactant
+--   with no EPA number and no restricted-entry interval, so it carries 0.
+--   The 12 it used to carry came from glufosinate, which is a different
+--   product; Christopher corrected the row on 2026-12-23.
+--   Crossroad 12 and Imidacloprid 12 come from Albaugh's Crossroad label
+--   and the imidacloprid 2F turf labels.
+--   Glyphosate 4 comes from Roundup Pro's label.
+--   Cutrine Plus Granular 24 comes from EPA's copper RED, which gives the
+--   copper ethanolamine complex a 24 hour REI; its own label states no hours
+--   and says not to enter until the application is complete.
+--   The two 2,4-D rows carry 4, the stand-in for "until sprays have dried",
+--   which is the non-agricultural box that governs turf. The 48 hours on those
+--   labels sits in the agricultural box and Christopher corrected it once.
+-- Fertilizers, iron, surfactants (Rely III included), Rapture and Podium stay
+-- 0, which is the real answer for them. A 0 here prints as "no
+-- restricted-entry interval".
+-- Never copy these into the live library, which is still waiting on its own
+-- label reads.
+--
+-- Ids come from the table's sequence, so a fresh build numbers the rows
+-- 1 to 24 in the CSV's order. Later files look products up by name, never
+-- by id.
+
+\copy turfsheet.chemical_products (name, type, manufacturer, epa_registration, active_ingredient, concentration_pct, analysis, rei_hours, default_rate, rate_unit, carrier_volume_gal, signal_word, warnings, max_wind_mph, min_temp_f, max_temp_f, rain_delay_hours, is_active) FROM '/seed/chemical_products.csv' CSV HEADER
+
+SELECT count(*) AS chemical_products_loaded FROM turfsheet.chemical_products;
