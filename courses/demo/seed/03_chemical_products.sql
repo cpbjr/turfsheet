@@ -13,15 +13,25 @@
 -- record prints them in element (f) and nothing here is a claim about a real
 -- product. Never copy them into the live library.
 --
--- The REI column is not trustworthy as it stands. Twenty of these twenty-four
--- rows carried rei_hours 0, and this app prints a 0 as "no restricted-entry
--- interval for this mix" on a legal record. Either the export dropped the
--- column or those rows were never filled. Only Chlorothalonil 720 SFT has been
--- checked against its own label so far (53883-310, 03/06/2024, 12 hours). Do
--- not copy an REI across from a sister product: 2,4-D was set to 48 hours on
--- that habit and Christopher corrected it, because 2,4-D is not a 48 hour REI.
--- Sourcing is running. See 2026-12-21-brief-chemical-label-values.md in the
--- vault project folder.
+-- REI in this library is a DEMO VALUE, not a label read. Christopher ruled
+-- 2026-12-22 that the demo course can carry a best guess. Four values were
+-- read off labels on 2026-12-21 and stay as read: Chlorothalonil 720 SFT 12,
+-- Quali-Pro Tebuconazole 3.6F 12, Vigil 12, SeClear G 48. The rest:
+--   Tribune 24 and Rely III 12 come from the labels of those products
+--   (diquat dibromide 24, glufosinate 12).
+--   Crossroad 12 and Imidacloprid 12 come from Albaugh's Crossroad label
+--   and the imidacloprid 2F turf labels.
+--   Glyphosate 4 comes from Roundup Pro's label.
+--   Cutrine Plus Granular 24 comes from EPA's copper RED, which gives the
+--   copper ethanolamine complex a 24 hour REI; its own label states no hours
+--   and says not to enter until the application is complete.
+--   The two 2,4-D rows carry 4, the stand-in for "until sprays have dried",
+--   which is the non-agricultural box that governs turf. The 48 hours on those
+--   labels sits in the agricultural box and Christopher corrected it once.
+-- Fertilizers, iron, surfactants, Rapture and Podium stay 0, which is the
+-- real answer for them. A 0 here prints as "no restricted-entry interval".
+-- Never copy these into the live library, which is still waiting on its own
+-- label reads.
 --
 -- Ids come from the table's sequence, so a fresh build numbers the rows
 -- 1 to 24 in the CSV's order. Later files look products up by name, never

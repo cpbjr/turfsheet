@@ -1,24 +1,24 @@
 name,type,manufacturer,epa_registration,active_ingredient,concentration_pct,analysis,rei_hours,default_rate,rate_unit,carrier_volume_gal,signal_word,warnings,max_wind_mph,min_temp_f,max_temp_f,rain_delay_hours,is_active
-Cutrine Plus Granular,ALGAECIDE,SePRO Corporation,99999-01,Copper Ethanolamine Complex,10.700,,0,60.0000,lbs/acre,0.00,DANGER,Corrosive. Causes irreversible eye damage. Harmful if swallowed or absorbed through skin. Do not contaminate water used for irrigation or domestic purposes. Do not apply when fish are spawning.,15,,,,t
-"2,4-D Amine",HERBICIDE,Alligare,99999-02,"2,4-Dichlorophenoxyacetic acid",47.200,,0,1.5000,oz/1000sqft,2.00,DANGER,"Causes irreversible eye damage. Harmful if swallowed, inhaled, or absorbed through skin. Do not apply when wind speeds exceed 15 mph. Do not apply when temperatures exceed 85F to avoid volatilization and drift. Avoid spray drift to desirable plants. Do not apply to newly seeded areas until after third mowing.",15,50,85,24,t
+Cutrine Plus Granular,ALGAECIDE,SePRO Corporation,99999-01,Copper Ethanolamine Complex,10.700,,24,60.0000,lbs/acre,0.00,DANGER,Corrosive. Causes irreversible eye damage. Harmful if swallowed or absorbed through skin. Do not contaminate water used for irrigation or domestic purposes. Do not apply when fish are spawning.,15,,,,t
+"2,4-D Amine",HERBICIDE,Alligare,99999-02,"2,4-Dichlorophenoxyacetic acid",47.200,,4,1.5000,oz/1000sqft,2.00,DANGER,"Causes irreversible eye damage. Harmful if swallowed, inhaled, or absorbed through skin. Do not apply when wind speeds exceed 15 mph. Do not apply when temperatures exceed 85F to avoid volatilization and drift. Avoid spray drift to desirable plants. Do not apply to newly seeded areas until after third mowing.",15,50,85,24,t
 Nutriculture Hi-Nitrate Special 20-5-30,FERTILIZER,Plant Marvel,,,,,0,6.0000,oz/1000sqft,2.00,CAUTION,Avoid contact with eyes and skin. May cause eye irritation. Apply when turf is dry to avoid foliar burn. Water in lightly after application in hot weather.,,,90,,t
 Nutriculture Spoon-Feeding Formula,FERTILIZER,Plant Marvel,,,,,0,3.0000,oz/1000sqft,2.00,CAUTION,Avoid contact with eyes. May cause foliar burn at high rates or in hot temperatures above 90F. Apply during cooler parts of the day in summer.,,,90,,t
 Extreme Green 20,IRON_SUPPLEMENT,"Colorpak / PerformancePak (Simplot, Boise ID)",,"Ferrous sulfate heptahydrate (20% Fe, 12% S)",20.000,,0,3.0000,oz/1000sqft,2.00,CAUTION,"Will stain concrete, clothing, and equipment. Avoid application to sidewalks and cart paths. May cause temporary darkening of turf. Avoid application during extreme heat above 90F.",,,90,,t
 Multi-K GG,FERTILIZER,Haifa,,Potassium Nitrate,,13-0-46,0,,oz/1000sqft,2.00,,,,,,,t
 46-0-0 Prilled Nitrogen,FERTILIZER,Wilbur-Ellis,,Urea Nitrogen,46.000,46-0-0,0,,oz/1000sqft,2.00,,,,,,,t
-Crossroad,HERBICIDE,"Agri Star / Albaugh, LLC",,,,,0,,oz/1000sqft,2.00,,,,,,,t
+Crossroad,HERBICIDE,"Agri Star / Albaugh, LLC",,,,,12,,oz/1000sqft,2.00,,,,,,,t
 Spray-007 (SurfPack),SURFACTANT,J.R. Simplot Company,,,,,0,,oz/1000sqft,2.00,,,,,,,t
-"2,4-D Amine 4",HERBICIDE,"Albaugh, LLC",99999-03,"2,4-dichlorophenoxyacetic acid",46.800,,0,,oz/1000sqft,2.00,DANGER,,,,,,t
+"2,4-D Amine 4",HERBICIDE,"Albaugh, LLC",99999-03,"2,4-dichlorophenoxyacetic acid",46.800,,4,,oz/1000sqft,2.00,DANGER,,,,,,t
 Chlorothalonil 720 SFT,FUNGICIDE,Control Solutions Inc. (ADAMA),99999-04,Chlorothalonil,54.000,,12,,oz/1000sqft,2.00,WARNING,,,,,,t
 Podium,PGR,"Syngenta Crop Protection, LLC",99999-05,Trinexapac-ethyl,11.300,,0,,oz/1000sqft,2.00,CAUTION,,,,,,t
-Glyphosate,HERBICIDE,,,Glyphosate,,,0,,gal/50gal,,CAUTION,,,,,,t
-Tribune,HERBICIDE,Syngenta,,Diquat dibromide,,,0,16.0000,oz/50gal,,CAUTION,,,,,,t
+Glyphosate,HERBICIDE,,,Glyphosate,,,4,,gal/50gal,,CAUTION,,,,,,t
+Tribune,HERBICIDE,Syngenta,,Diquat dibromide,,,24,16.0000,oz/50gal,,CAUTION,,,,,,t
 Sticker,SURFACTANT,,,,,,0,24.0000,oz/50gal,,,,,,,,t
 Perfection Mini Eagle 25-0-15,FERTILIZER,Perfection (Wilbur-Ellis),,25-0-15 (N-P2O5-K2O); slow/controlled-release N blend per bag,25.000,25-0-15,0,2.0000,lbs/1000sqft,0.00,,Keep out of reach of children. Do not apply near water bodies; avoid runoff. Sweep product off hard surfaces. Store cool/dry. See bag for full storage/disposal and CA warning.,,,,,t
-Imidacloprid,INSECTICIDE,,,Imidacloprid,,,0,1.3500,pts/A,,,,,,,,t
+Imidacloprid,INSECTICIDE,,,Imidacloprid,,,12,1.3500,pts/A,,,,,,,,t
 DuraPhite 12,FERTILIZER,Simplot,,Potassium phosphite and manganese phosphite,,0-0-12 (phosphite K; Mn from manganese phosphite),0,,gal/300gal,,,,,,,,t
 Rapture,OTHER,,,,,,0,,,,,,,,,,t
-Rely III,HERBICIDE,,,Glufosinate-ammonium (assumed from Rely brand family; confirm on jug),,,0,,,,,,,,,,t
+Rely III,HERBICIDE,,,Glufosinate-ammonium (assumed from Rely brand family; confirm on jug),,,12,,,,,,,,,,t
 Vigil,FUNGICIDE,"Innvictis Crop Care, LLC",99999-06,Propiconazole 41.8% (3.6 lb/gal),41.800,,12,1.0000,oz/A,,WARNING,"Group 3 DMI fungicide (propiconazole EC). REI 12 hours. PPE: long sleeves/pants, chemical-resistant gloves, shoes+socks, protective eyewear. Toxic to fish. Do not apply to bermudagrass greens per some propiconazole labels — confirm jug for this course's turf uses.",,,,,t
 Ferrous Sulfate,IRON_SUPPLEMENT,,,Iron (FeSO4),,,0,,lbs/200gal,,,,,,,,t
 SeClear G,ALGAECIDE,SePRO Corporation,99999-07,Copper Sulfate Pentahydrate (15% metallic copper equivalent),58.900,,48,20.0000,lbs/acre,0.00,WARNING,"May be fatal if swallowed. Causes substantial but temporary eye injury. Wear protective eyewear. Do not get in eyes, on skin or clothing. PPE: protective eyewear, long-sleeve shirt, long pants, shoes plus socks, chemical resistant gloves. Toxic to fish and aquatic invertebrates. Do not treat more than 1/2 of water body at once; wait 10-14 days between treatments. Agricultural REI 48 hours.",,,,,t
