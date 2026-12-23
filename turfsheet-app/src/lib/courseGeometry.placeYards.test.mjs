@@ -18,7 +18,7 @@ import {
 } from './courseGeometry.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const geoPath = join(__dirname, '../../public/geo/banbury-course-v1.geojson');
+const geoPath = join(__dirname, '../../public/geo/course-v1.geojson');
 const fc = JSON.parse(readFileSync(geoPath, 'utf8'));
 const greenIndex = buildGreenIndex(fc);
 

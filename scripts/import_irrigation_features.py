@@ -35,7 +35,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-GEO_OUT = ROOT / "turfsheet-app/public/geo/banbury-irrigation-v1.geojson"
+GEO_OUT = ROOT / "turfsheet-app/public/geo/irrigation-v1.geojson"
 
 ALLOWED_TYPES = {
     "irrigation_head",

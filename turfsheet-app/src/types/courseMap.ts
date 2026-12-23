@@ -12,7 +12,7 @@ export type LayerKey =
 
 export type PinSetStatus = 'draft' | 'scheduled' | 'active' | 'archived';
 
-/** Feature properties as they appear in geo/banbury-course-v1.geojson (OSM-derived). */
+/** Feature properties as they appear in geo/course-v1.geojson (OSM-derived). */
 export interface CourseFeatureProps {
   golf?: string | null;
   feature_type?: string | null;
