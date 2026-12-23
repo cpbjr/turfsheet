@@ -1,5 +1,5 @@
 /**
- * Course geometry for the Banbury map — green index, pin measurement and the
+ * Course geometry for the course map — green index, pin measurement and the
  * print-sheet green diagram.
  *
  * Ported verbatim in behaviour from the standalone map's app.js. Deliberately

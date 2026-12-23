@@ -361,7 +361,7 @@ export default function PesticidePage() {
         const printWindow = window.open('', '_blank');
         if (!printWindow) {
             setStatusMessage(
-                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+                `Pop-up blocked — allow pop-ups for ${window.location.host} to print the log.`
             );
             return;
         }
@@ -421,7 +421,7 @@ export default function PesticidePage() {
         const printWindow = window.open('', '_blank');
         if (!printWindow) {
             setStatusMessage(
-                'Pop-up blocked — allow pop-ups for whitepine-tech.com to print the log.'
+                `Pop-up blocked — allow pop-ups for ${window.location.host} to print the REI notice.`
             );
             return;
         }

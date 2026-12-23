@@ -568,7 +568,7 @@ export default function PesticideForm({
             </div>
 
             {/* IDAPA 02.03.03.101.01(n): required only when the applicator holds the
-                Apprentice Category (CA). Optional here -- not known to apply at Banbury,
+                Apprentice Category (CA). Optional here -- not known to apply at this course,
                 but the record is conforming if it ever does. */}
             <div className="grid grid-cols-2 gap-4">
                 <div>

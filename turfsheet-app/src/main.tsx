@@ -85,7 +85,7 @@ async function start() {
   createRoot(rootElement).render(
     <StrictMode>
       <BrowserRouter basename="/turfsheet">
-        <App />
+        <App pages={config.pages} />
       </BrowserRouter>
     </StrictMode>,
   )

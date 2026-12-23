@@ -506,7 +506,7 @@ const CourseMap = forwardRef<CourseMapHandle, CourseMapProps>(function CourseMap
     <div
       ref={containerRef}
       role="application"
-      aria-label="BanBury golf course map"
+      aria-label="Golf course map"
       className={`h-full w-full ${pinMode ? 'cursor-crosshair' : ''}`}
       style={{ background: COLORS.golf_course.fill }}
     />

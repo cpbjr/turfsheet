@@ -136,6 +136,8 @@ export interface PinSheetPrintInput {
   avoid: AvoidState;
   greenIndex: GreenIndex;
   tokenUrl?: string;
+  /** The course's own name for the header. Falls back to a neutral "Golf Course". */
+  courseName?: string;
   /** When true, inject window.onload → print (browser handout). */
   autoPrint?: boolean;
 }
@@ -157,6 +159,7 @@ function pinForHole(pins: PinSheetPrintInput['pins'], h: number): Pin | undefine
 export function buildPinSheetPrintHtml(input: PinSheetPrintInput): string {
   const label = input.label || 'Daily pins';
   const playDate = input.playDate || todayISO();
+  const courseName = input.courseName?.trim() || 'Golf Course';
   const pins = input.pins || {};
   const setCount = Object.keys(pins).length;
   const avoid = input.avoid || { course: [], holes: {} };
@@ -203,7 +206,7 @@ export function buildPinSheetPrintHtml(input: PinSheetPrintInput): string {
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>${esc(label)} · BanBury pin sheet</title>
+<title>${esc(label)} · ${esc(courseName)} pin sheet</title>
 <style>${PIN_SHEET_PRINT_CSS}</style>
 ${autoPrint}
 </head>
@@ -211,7 +214,7 @@ ${autoPrint}
   <div class="print-sheet">
     <header class="ps-header">
       <div>
-        <h1>BanBury Golf Course</h1>
+        <h1>${esc(courseName)}</h1>
         <p class="ps-sub">${esc(label)} · ${esc(formatPlayDate(playDate))} · start ${Number(input.startHole) || 1} · ${setCount}/18</p>
       </div>
       <div class="ps-meta">

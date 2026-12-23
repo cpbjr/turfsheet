@@ -9,7 +9,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { parseCourseConfig } from './courseConfig.ts';
+import { parseCourseConfig, pageAllowed, KNOWN_PAGE_IDS } from './courseConfig.ts';
 
 let passed = 0;
 function ok(name) {
@@ -69,5 +69,66 @@ assert.throws(
   /supabasePublishableKey/
 );
 ok('a missing key names the field supabasePublishableKey');
+
+// --- page allowlist -------------------------------------------------------
+
+// Absent: today's full nav, and no `pages` key in the parsed shape.
+const noPages = parseCourseConfig(GOOD);
+assert.equal('pages' in noPages, false);
+ok('pages absent leaves no pages key (full nav)');
+assert.equal(pageAllowed(undefined, 'maps'), true);
+ok('pageAllowed(undefined, id) allows every page');
+
+// Empty array means full nav too, and still no key in the result.
+const emptyPages = parseCourseConfig({ ...GOOD, pages: [] });
+assert.equal('pages' in emptyPages, false);
+ok('an empty pages array leaves no pages key (full nav)');
+assert.equal(pageAllowed([], 'maps'), true);
+ok('pageAllowed([], id) allows every page');
+
+// A good list is kept in the order given.
+const listed = parseCourseConfig({ ...GOOD, pages: ['staff', 'pesticide'] });
+assert.deepEqual(listed.pages, ['staff', 'pesticide']);
+assert.deepEqual(Object.keys(listed).sort(), [
+  'pages',
+  'supabasePublishableKey',
+  'supabaseUrl',
+]);
+ok('a good pages list parses, kept in order, with nothing extra');
+assert.equal(pageAllowed(listed.pages, 'staff'), true);
+assert.equal(pageAllowed(listed.pages, 'pesticide'), true);
+assert.equal(pageAllowed(listed.pages, 'maps'), false);
+ok('pageAllowed narrows to the listed ids');
+
+// Every nav id the app knows is accepted.
+assert.equal(KNOWN_PAGE_IDS.includes('settings'), true);
+assert.equal(KNOWN_PAGE_IDS.includes('docs'), true);
+ok('KNOWN_PAGE_IDS carries the nav ids the sidebar uses');
+
+// Refused shapes name the file, and the bad id where there is one.
+assert.throws(
+  () => parseCourseConfig({ ...GOOD, pages: ['staff', 'foo'] }),
+  (err) => {
+    assert.ok(err instanceof Error, 'throws an Error');
+    assert.match(err.message, /course-config\.json/, 'message names the file');
+    assert.match(err.message, /foo/, 'message names the bad id');
+    return true;
+  }
+);
+ok('an unknown page id throws naming course-config.json and the bad id');
+
+assert.throws(
+  () => parseCourseConfig({ ...GOOD, pages: 'staff' }),
+  (err) => {
+    assert.ok(err instanceof Error, 'throws an Error');
+    assert.match(err.message, /course-config\.json/, 'message names the file');
+    assert.match(err.message, /pages/, 'message names pages');
+    return true;
+  }
+);
+ok('a non-array pages value throws naming course-config.json and pages');
+
+throwsNamingFile('a pages entry that is an empty string', { ...GOOD, pages: [''] });
+throwsNamingFile('a pages entry that is not a string', { ...GOOD, pages: [42] });
 
 console.log(`\ncourseConfig: ${passed} passed`);

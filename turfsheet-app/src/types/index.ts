@@ -530,7 +530,7 @@ export interface StaffTimeOff {
 }
 
 // ============================================================
-// Maintenance Issues (BanburyMaintenance integration via Old Tom)
+// Maintenance Issues (Maintenance integration via Old Tom)
 // ============================================================
 
 export type IssueStatus = 'Open' | 'In Progress' | 'Completed';

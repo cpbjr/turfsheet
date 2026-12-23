@@ -1,4 +1,4 @@
-/** Types for the Banbury course map + pin sheets (ported from the standalone map). */
+/** Types for the course map + pin sheets (ported from the standalone map). */
 
 export type LayerKey =
   | 'green'
