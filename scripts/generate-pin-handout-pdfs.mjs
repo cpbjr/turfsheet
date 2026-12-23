@@ -76,7 +76,7 @@ async function main() {
   // Dynamic import of bundled ESM
   const mod = await import(bundlePath);
   const { buildPinSheetPrintHtml } = mod;
-  const geoPath = join(APP, 'public/geo/banbury-course-v1.geojson');
+  const geoPath = join(APP, 'public/geo/course-v1.geojson');
   // buildGreenIndex is in courseGeometry — import from same bundle? pinSheetPrintHtml doesn't export it.
   // Bundle a tiny entry instead.
   const entry = join(OUT, 'entry.ts');
