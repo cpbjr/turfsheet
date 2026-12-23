@@ -1,7 +1,9 @@
--- Twenty past pesticide applications over the last 90 days, all built
--- relative to today in America/Boise, the course's timezone, so a build
--- after 5 pm Mountain does not land the dates a day ahead. Every record is
--- one spray event; the product lines follow in a second statement.
+-- Twenty-one pesticide applications: twenty over the last 90 days plus one
+-- for today at 06:45 carrying a 48 hour restricted-entry interval, so a live
+-- restricted area and a printable REI notice exist on the demo. All dates are
+-- built relative to today in America/Boise, the course's timezone, so a build
+-- after 5 pm Mountain does not land them a day ahead. Every record is one
+-- spray event; the product lines follow in a second statement.
 --
 -- Coverage the card asks for:
 --   * one apprentice record, with the supervising professional in
@@ -41,7 +43,8 @@ VALUES
     ('4a1f0000-0000-4000-8000-000000000017', ((now() AT TIME ZONE 'America/Boise')::date - INTERVAL '68 days')::date, '06:55', 'Practice bunker surrounds', '0.15 acres', 'Spot spray', 4, '3', 'E', '64', '57', 'Clear', NULL, 'ID-PA-2277', 'Solo backpack sprayer', NULL, NULL, false, NULL, NULL, NULL, NULL, 2, 'form'),
     ('4a1f0000-0000-4000-8000-000000000018', ((now() AT TIME ZONE 'America/Boise')::date - INTERVAL '74 days')::date, '06:10', 'Greens 1-9', '1.1 acres', 'Foliar spray', 4, '4', 'NW', '61', '62', 'Clear, dew', NULL, 'ID-PA-2277', 'Toro Multi Pro 5800', NULL, NULL, false, NULL, NULL, NULL, NULL, 1, 'form'),
     ('4a1f0000-0000-4000-8000-000000000019', ((now() AT TIME ZONE 'America/Boise')::date - INTERVAL '80 days')::date, '08:15', 'Pond 3 outlet', '0.1 acres', 'Surface application', 5, '2', 'SE', '67', '53', 'Clear, water still', 'Restricted-use product. Outlet channel only, irrigation intake screened off.', 'ID-PA-2381', 'Kubota RTV and tank', NULL, NULL, false, NULL, NULL, NULL, NULL, 1, 'form'),
-    ('4a1f0000-0000-4000-8000-000000000020', ((now() AT TIME ZONE 'America/Boise')::date - INTERVAL '88 days')::date, '06:30', 'Tees 10-18', '0.4 acres', 'Foliar spray', 6, '3', 'N', '60', '61', 'Clear, calm', 'Apprentice application under direct supervision.', 'ID-AP-3015', 'Solo backpack sprayer', 'Gideon Marsh', 'ID-PA-2381', false, NULL, NULL, NULL, NULL, 5, 'form');
+    ('4a1f0000-0000-4000-8000-000000000020', ((now() AT TIME ZONE 'America/Boise')::date - INTERVAL '88 days')::date, '06:30', 'Tees 10-18', '0.4 acres', 'Foliar spray', 6, '3', 'N', '60', '61', 'Clear, calm', 'Apprentice application under direct supervision.', 'ID-AP-3015', 'Solo backpack sprayer', 'Gideon Marsh', 'ID-PA-2381', false, NULL, NULL, NULL, NULL, 5, 'form'),
+    ('4a1f0000-0000-4000-8000-000000000021', (now() AT TIME ZONE 'America/Boise')::date, '06:45', 'Pond 2', '0.2 acres', 'Surface application', 5, '1', 'E', '58', '61', 'Clear, water still', 'Restricted-use product. Applied this morning; the 48 hour restricted-entry interval runs to the morning of the day after tomorrow. Treated the second half of the water body.', 'ID-PA-2381', 'Kubota RTV and tank', NULL, NULL, false, NULL, NULL, NULL, NULL, 1, 'form');
 
 -- Product lines. Label facts come from the library by name, so this file
 -- cannot fall out of step with the CSV.
@@ -75,7 +78,8 @@ FROM (VALUES
     ('4a1f0000-0000-4000-8000-000000000017'::uuid, 1, 'Quali-Pro Tebuconazole 3.6F', 'LOT-171', '0.6', 'fl oz', '1.6', '0.8', 'Anthracnose', NULL),
     ('4a1f0000-0000-4000-8000-000000000018'::uuid, 1, 'Chlorothalonil 720 SFT', 'LOT-181', '3.2', 'fl oz', '11.8', '5.9', 'Dollar spot', NULL),
     ('4a1f0000-0000-4000-8000-000000000019'::uuid, 1, 'SeClear G', 'LOT-191', '20', 'lbs/acre', '4 lbs', NULL, 'Filamentous algae', 'Surface application'),
-    ('4a1f0000-0000-4000-8000-000000000020'::uuid, 1, 'Podium', 'LOT-201', '0.25', 'fl oz', '3.1', '1.6', 'Growth regulation', NULL)
+    ('4a1f0000-0000-4000-8000-000000000020'::uuid, 1, 'Podium', 'LOT-201', '0.25', 'fl oz', '3.1', '1.6', 'Growth regulation', NULL),
+    ('4a1f0000-0000-4000-8000-000000000021'::uuid, 1, 'SeClear G', 'LOT-211', '20', 'lbs/acre', '4 lbs', NULL, 'Planktonic algae', 'Surface application')
 ) AS v(application_id, line_number, product_name, epa_lot, application_rate,
        rate_unit, total_amount_used, amount_per_tank, target_pest, method)
 JOIN turfsheet.chemical_products p ON p.name = v.product_name;
