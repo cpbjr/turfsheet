@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Plus, Printer, Download, FileSpreadsheet, Archive, ClipboardList, Package, Calculator, Edit2, Trash2, AlertTriangle, Warehouse } from 'lucide-react';
 import Modal from '../components/ui/Modal';
 import PesticideForm from '../components/pesticide/PesticideForm';
 import PesticideEventRow from '../components/pesticide/PesticideEventRow';
 import ProductLibrary from '../components/pesticide/ProductLibrary';
 import SprayCalculator from '../components/pesticide/SprayCalculator';
+import InventoryTab from '../components/pesticide/InventoryTab';
 import { supabase } from '../lib/supabase';
 import { sameId } from '../lib/utils';
 import { formatMethod } from '../lib/pesticideOptions';
@@ -50,12 +51,13 @@ import type {
     Staff,
 } from '../types';
 
-type TabId = 'applications' | 'products' | 'calculator';
+type TabId = 'applications' | 'products' | 'calculator' | 'inventory';
 
 const TABS: { id: TabId; label: string; icon: typeof ClipboardList }[] = [
     { id: 'applications', label: 'Application Log', icon: ClipboardList },
     { id: 'products', label: 'Product Library', icon: Package },
     { id: 'calculator', label: 'Spray Calculator', icon: Calculator },
+    { id: 'inventory', label: 'Inventory', icon: Warehouse },
 ];
 
 export default function PesticidePage() {
@@ -815,6 +817,16 @@ export default function PesticidePage() {
             {activeTab === 'calculator' && (
                 <div className="pb-8">
                     <SprayCalculator onRecordApplication={handleRecordFromCalculator} />
+                </div>
+            )}
+            {activeTab === 'inventory' && (
+                <div className="pb-8">
+                    <InventoryTab
+                        products={products}
+                        courseSettings={courseSettings}
+                        staff={staffMembers}
+                        onProductsChanged={fetchData}
+                    />
                 </div>
             )}
 
