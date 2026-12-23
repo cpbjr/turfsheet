@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Cloud, Plus, RefreshCw } from 'lucide-react';
 import type {
     CalculatorRecordPayload,
@@ -15,6 +15,8 @@ import type { WeatherData } from '../../types/weather';
 import SelectWithOther from '../ui/SelectWithOther';
 import { METHOD_OPTIONS, EQUIPMENT_OPTIONS } from '../../lib/pesticideOptions';
 import { blankProductLine, reconcileMethods } from '../../lib/pesticideApplication';
+import { newKey } from '../../lib/clientKey';
+import { describeAreaSize, planApplication, round2 } from '../../lib/mixMath';
 import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
 import { licenseOnRecord } from '../../lib/licenseOnRecord';
 import { sameId } from '../../lib/utils';
@@ -70,6 +72,12 @@ function blankEvent(darrylId: string): EventDraft {
         supervisor_name: '',
         supervisor_license: '',
         notes: '',
+        holes: [],
+        surfaces: [],
+        acres: '',
+        gallons_mixed: '',
+        gallons_sprayed: '',
+        tank_count: '',
     };
 }
 
@@ -210,7 +218,7 @@ export default function PesticideForm({
             const nextLines = linePartials.map((partial) => ({
                 ...blankProductLine(),
                 ...partial,
-                key: crypto.randomUUID(),
+                key: newKey(),
             }));
             setLines(nextLines);
             const map: Record<string, string> = {};
@@ -221,6 +229,70 @@ export default function PesticideForm({
             setSelectedProductIds(map);
         }
     }, [calculatorPrefill, products]);
+
+    const [totalsError, setTotalsError] = useState<string | null>(null);
+
+    /**
+     * True once the user has typed in the Area Size field. It is a ref, not
+     * state: the recompute runs inside the same change event that would set a
+     * state flag, and it must read the flag's current value, not last render's.
+     * After this flips, their words are never overwritten.
+     */
+    const areaSizeTyped = useRef(false);
+
+    /**
+     * Changing the gallons actually sprayed recomputes every line's total with
+     * the same function the calculator used, so the record can never disagree
+     * with the mix sheet. A recipe the math cannot read says so and leaves the
+     * lines alone.
+     */
+    const recomputeTotals = (gallonsMixed: string, gallonsSprayed: string) => {
+        const mix = calculatorPrefill?.mix;
+        if (!mix) return;
+        const plan = planApplication({
+            recipe: {
+                tankGallons: mix.tankGallons,
+                gallonsPerAcre: mix.gallonsPerAcre,
+                products: mix.products,
+            },
+            gallonsMixed: gallonsMixed.trim() === '' ? null : Number(gallonsMixed),
+            gallonsSprayed: gallonsSprayed.trim() === '' ? null : Number(gallonsSprayed),
+        });
+        if (!plan.ok) {
+            setTotalsError(plan.error);
+            return;
+        }
+        setTotalsError(null);
+        setLines((prev) =>
+            prev.map((line) => {
+                if (line.product_id == null) return line;
+                const total = plan.totals.find((t) => t.productId === line.product_id);
+                if (!total) return line;
+                return {
+                    ...line,
+                    total_used: String(round2(total.amount)),
+                    total_used_unit: total.unit,
+                    total_amount_used: `${round2(total.amount).toFixed(2)} ${total.unit}`,
+                };
+            })
+        );
+        setEvent((prev) => ({
+            ...prev,
+            acres: String(round2(plan.acres)),
+            tank_count: String(plan.tankCount),
+            // The Area Size text describes these same numbers, so it now follows
+            // them: it used to keep saying 300 gal sprayed after the field said
+            // 280, and that stale sentence was saved to the record. A phrase the
+            // user typed is theirs and is left alone.
+            area_size: areaSizeTyped.current
+                ? prev.area_size
+                : describeAreaSize({
+                      acres: plan.acres,
+                      gallonsMixed: plan.gallonsMixed,
+                      gallonsSprayed: plan.gallonsSprayed,
+                  }),
+        }));
+    };
 
     const updateLine = (key: string, patch: Partial<ProductLineDraft>) => {
         setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -364,6 +436,20 @@ export default function PesticideForm({
         'w-full bg-dashboard-bg border border-border-color px-4 py-3 text-sm focus:border-turf-green outline-none transition-colors font-sans';
     const labelClasses =
         'block text-[0.65rem] font-heading font-black text-text-secondary uppercase tracking-widest mb-2';
+
+    /**
+     * Gallons mixed and gallons sprayed are two facts, so the leftover is what
+     * is left in the tank: mixed minus sprayed. It is shown, never stored.
+     */
+    const mixedNumber = Number(event.gallons_mixed);
+    const sprayedNumber = Number(event.gallons_sprayed);
+    const leftover =
+        event.gallons_mixed.trim() !== '' &&
+        event.gallons_sprayed.trim() !== '' &&
+        Number.isFinite(mixedNumber) &&
+        Number.isFinite(sprayedNumber)
+            ? round2(mixedNumber - sprayedNumber)
+            : null;
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -562,10 +648,104 @@ export default function PesticideForm({
                         className={inputClasses}
                         placeholder="e.g. 45,000 sq ft"
                         value={event.area_size}
-                        onChange={(e) => setEvent({ ...event, area_size: e.target.value })}
+                        onChange={(e) => {
+                            // Typed by a person: the recompute must not rewrite it.
+                            areaSizeTyped.current = true;
+                            setEvent({ ...event, area_size: e.target.value });
+                        }}
                     />
                 </div>
             </div>
+
+            {/* What the mix covered and how much went out. Gallons sprayed is
+                editable: the crew often puts out less than was mixed, and the
+                product totals follow the gallons that actually left the tank. */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                    <label className={labelClasses}>Acres</label>
+                    <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={inputClasses}
+                        placeholder="From the mix"
+                        value={event.acres}
+                        onChange={(e) => setEvent({ ...event, acres: e.target.value })}
+                    />
+                </div>
+                <div>
+                    <label className={labelClasses}>Gallons Mixed</label>
+                    <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={inputClasses}
+                        placeholder="From the mix"
+                        value={event.gallons_mixed}
+                        onChange={(e) => {
+                            const value = e.target.value;
+                            setEvent((prev) => ({ ...prev, gallons_mixed: value }));
+                            recomputeTotals(value, event.gallons_sprayed);
+                        }}
+                    />
+                </div>
+                <div>
+                    <label className={labelClasses}>Gallons Actually Sprayed</label>
+                    <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={inputClasses}
+                        placeholder="Defaults to gallons mixed"
+                        value={event.gallons_sprayed}
+                        onChange={(e) => {
+                            const value = e.target.value;
+                            setEvent((prev) => ({ ...prev, gallons_sprayed: value }));
+                            recomputeTotals(event.gallons_mixed, value);
+                        }}
+                    />
+                </div>
+                <div>
+                    <label className={labelClasses}>Tanks</label>
+                    <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={inputClasses}
+                        placeholder="From the mix"
+                        value={event.tank_count}
+                        onChange={(e) => setEvent({ ...event, tank_count: e.target.value })}
+                    />
+                </div>
+            </div>
+
+            {(event.holes.length > 0 || event.surfaces.length > 0 || leftover !== null) && (
+                <div className="border border-border-color bg-dashboard-bg px-4 py-3 space-y-1">
+                    {(event.holes.length > 0 || event.surfaces.length > 0) && (
+                        <p className="text-xs font-sans text-text-secondary">
+                            <span className="font-medium text-text-primary">Planned for:</span>{' '}
+                            {event.holes.length > 0
+                                ? `holes ${[...event.holes].sort((a, b) => a - b).join(', ')}`
+                                : 'no holes'}
+                            {event.surfaces.length > 0
+                                ? ` · ${event.surfaces.join(', ')}`
+                                : ''}
+                        </p>
+                    )}
+                    {leftover !== null && (
+                        <p
+                            className={`text-xs font-sans ${
+                                leftover < 0 ? 'text-red-700' : 'text-text-secondary'
+                            }`}
+                        >
+                            {leftover < 0
+                                ? `Sprayed ${Math.abs(leftover)} gal more than was mixed.`
+                                : `${leftover} gal of mix left over.`}
+                        </p>
+                    )}
+                    {totalsError && <p className="text-xs font-sans text-red-700">{totalsError}</p>}
+                </div>
+            )}
 
             {/* IDAPA 02.03.03.101.01(n): required only when the applicator holds the
                 Apprentice Category (CA). Optional here -- not known to apply at this course,

@@ -348,6 +348,17 @@ export interface PesticideApplicationEvent {
    */
   license_number_on_record?: string | null;
   license_status_on_record?: string | null;
+  /**
+   * What the mix covered and how much went out, added 2026-12-23. The record
+   * keeps the printed text (area_applied, area_size) as well: the numeric
+   * columns are the same facts a machine can add up.
+   */
+  holes?: number[] | null;
+  surfaces?: string[] | null;
+  acres?: number | null;
+  gallons_mixed?: number | null;
+  gallons_sprayed?: number | null;
+  tank_count?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -375,6 +386,10 @@ export interface CourseSettings {
   eod_nudge_time?: string;
   /** Default sprayer, nozzle and similar text, as a plain key/value object. */
   equipment_defaults?: Record<string, string>;
+  /** Holes the course plays: 9, 18 or 27. Course data, never a constant. */
+  hole_count?: number;
+  /** The course's usual gallons of carrier per acre. Course data. */
+  water_rate_gal_per_acre?: number;
   created_at: string;
   updated_at: string;
 }
@@ -398,6 +413,11 @@ export interface PesticideApplicationProduct {
   target_pest?: string;
   /** NULL inherits the event's method. */
   method?: ApplicationMethod;
+  /** The library product this line came from, when it came from one. */
+  product_id?: number | null;
+  /** The numeric total actually used, in total_used_unit. */
+  total_used?: number | null;
+  total_used_unit?: string | null;
   legacy_source_id?: string;
   created_at: string;
   updated_at: string;
@@ -432,6 +452,14 @@ export interface EventDraft {
   supervisor_name: string;
   supervisor_license: string;
   notes: string;
+  /** Holes the record covers. Empty means none were chosen, not zero holes. */
+  holes: number[];
+  /** Surfaces the record covers: fairway, approach, tee, green, collar. */
+  surfaces: string[];
+  acres: string;
+  gallons_mixed: string;
+  gallons_sprayed: string;
+  tank_count: string;
 }
 
 /** Write-side draft for one product line. */
@@ -453,6 +481,10 @@ export interface ProductLineDraft {
   target_pest: string;
   /** Blank inherits the event's method. */
   method: string;
+  /** The library product this line came from, when it came from one. */
+  product_id: number | null;
+  total_used: string;
+  total_used_unit: string;
 }
 
 export interface PesticideApplicationDraft {
@@ -460,10 +492,21 @@ export interface PesticideApplicationDraft {
   lines: ProductLineDraft[];
 }
 
+/**
+ * The recipe the calculator was working from, handed to the form so an edit of
+ * the gallons sprayed recomputes the totals with the same math.
+ */
+export interface CalculatorMix {
+  tankGallons: number;
+  gallonsPerAcre: number;
+  products: { productId: number; amount: number; unit: string; basis: string }[];
+}
+
 /** Spray calculator hand-off into the application form. */
 export interface CalculatorRecordPayload {
   event: Partial<EventDraft>;
   lines: Omit<ProductLineDraft, 'key'>[];
+  mix?: CalculatorMix;
 }
 
 /** One flattened row of the regulator log: event context + a single product line. */
@@ -476,17 +519,77 @@ export interface PesticideLogLine {
 // Spray Mix Templates
 // ============================================================
 
+/** What a recipe amount is measured against. */
+export type RecipeAmountUnit = 'lbs' | 'oz' | 'gal' | 'qt' | 'pt' | 'fl oz';
+export type RecipeAmountBasis = 'per_tank' | 'per_acre' | 'per_1000sqft';
+
+/**
+ * One stored product row. The shape the calculator writes is
+ * {productId, amount, unit, basis}. A row written before 2026-12-23 holds
+ * {productId, rate, rateUnit} instead, and the math refuses it with a visible
+ * error rather than reading it as zero.
+ */
+export interface SprayMixProductRow {
+  productId: number;
+  amount?: number;
+  unit?: string;
+  basis?: string;
+  /** Old shape only. */
+  rate?: string;
+  rateUnit?: string;
+}
+
 export interface SprayMixTemplate {
   id: number;
   name: string;
   description?: string;
   area_sqft?: number;
+  /** Gallons the recipe's amounts are written for. 0 means a dry mix. */
   tank_size_gal?: number;
-  carrier_rate: number;
-  products: { productId: number; rate: string; rateUnit: string }[];
+  /** Gallons of carrier per acre. Null on a row written before 2026-12-23. */
+  gallons_per_acre?: number | null;
+  /** Kept for the old rows; the calculator reads gallons_per_acre. */
+  carrier_rate?: number | null;
+  products: SprayMixProductRow[];
   created_at: string;
   updated_at: string;
 }
+
+// ============================================================
+// Sprayers, hole groups, acreage
+// ============================================================
+
+/** A sprayer the course runs. Course data, edited in the app. */
+export interface Sprayer {
+  id: number;
+  name: string;
+  tank_gallons: number;
+  gallons_per_acre?: number | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A saved set of holes and surfaces. Any set: not a nine, not a fixed split. */
+export interface HoleGroup {
+  id: number;
+  name: string;
+  holes: number[];
+  surfaces: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** Hole acreage, read from turfsheet.course_features. */
+export interface CourseFeatureAcreage {
+  id: string;
+  hole_number: number | null;
+  feature_type: string;
+  area_sq_ft: number | null;
+}
+
+/** The five surfaces the calculator plans by. Maps to a course_features type. */
+export type SpraySurface = 'fairway' | 'approach' | 'tee' | 'green' | 'collar';
 
 // ============================================================
 // Calendar Events

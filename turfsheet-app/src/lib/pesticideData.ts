@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { fetchAllPages } from './pesticidePaging';
+import { newKey } from './clientKey';
 import { toEventRow, toProductRow } from './pesticideApplication';
 import type { CourseSettingsUpdate } from './courseSettings';
 import type { PesticideAuditRow } from './auditDiff';
@@ -78,10 +79,12 @@ export const APPLICATION_SELECT = `
   entry_source, source_media_path, source_transcript,
   confirmed_by_staff_id, confirmed_at, confirmed_via,
   license_number_on_record, license_status_on_record,
+  holes, surfaces, acres, gallons_mixed, gallons_sprayed, tank_count,
   products:pesticide_application_products (
     id, application_id, line_number, product_name, epa_registration_number, active_ingredient,
     manufacturer, epa_lot_number, application_rate, rate_unit, total_amount_used,
-    amount_per_tank, rei_hours, target_pest, method, created_at, updated_at
+    amount_per_tank, rei_hours, target_pest, method, created_at, updated_at,
+    product_id, total_used, total_used_unit
   )
 `;
 
@@ -291,6 +294,12 @@ export function eventToDraft(
       supervisor_name: event.supervisor_name || '',
       supervisor_license: event.supervisor_license || '',
       notes: event.notes || '',
+      holes: event.holes ?? [],
+      surfaces: event.surfaces ?? [],
+      acres: event.acres != null ? String(event.acres) : '',
+      gallons_mixed: event.gallons_mixed != null ? String(event.gallons_mixed) : '',
+      gallons_sprayed: event.gallons_sprayed != null ? String(event.gallons_sprayed) : '',
+      tank_count: event.tank_count != null ? String(event.tank_count) : '',
     },
     lines: (event.products ?? [])
       .slice()
@@ -301,7 +310,9 @@ export function eventToDraft(
 
 export function productToLineDraft(p: PesticideApplicationProduct): ProductLineDraft {
   return {
-    key: crypto.randomUUID(),
+    // Client-only React key: guarded so a plain http LAN URL, where crypto has
+    // no randomUUID, does not throw while an old record is being opened.
+    key: newKey(),
     id: p.id,
     product_name: p.product_name || '',
     epa_registration_number: p.epa_registration_number || '',
@@ -315,5 +326,8 @@ export function productToLineDraft(p: PesticideApplicationProduct): ProductLineD
     rei_hours: p.rei_hours != null ? String(p.rei_hours) : '',
     target_pest: p.target_pest || '',
     method: p.method || '',
+    product_id: p.product_id ?? null,
+    total_used: p.total_used != null ? String(p.total_used) : '',
+    total_used_unit: p.total_used_unit || '',
   };
 }

@@ -1,9 +1,11 @@
 -- Demo product library: 24 label facts, loaded from the CSV beside this
 -- file. The CSV was copied from the read-only staging export
 -- (chemical_products_label_facts.csv, label facts only: no ids, no notes,
--- no timestamps). One cell was edited: the Vigil warnings text named the
--- live course, and now reads "confirm jug for this course's turf uses."
--- Nothing else in the library names a real course or a real person.
+-- no timestamps). Two rows were edited since: the Vigil warnings text named
+-- the live course and now reads "confirm jug for this course's turf uses.",
+-- and Rely III was corrected from a glufosinate herbicide to the Simplot soil
+-- surfactant it is (see the REI note below). Nothing else in the library names
+-- a real course or a real person.
 --
 -- EPA registration numbers in this library are INVENTED. The export carried
 -- real numbers, and three of them belonged to other products: 81927-23 is
@@ -17,8 +19,11 @@
 -- 2026-12-22 that the demo course can carry a best guess. Four values were
 -- read off labels on 2026-12-21 and stay as read: Chlorothalonil 720 SFT 12,
 -- Quali-Pro Tebuconazole 3.6F 12, Vigil 12, SeClear G 48. The rest:
---   Tribune 24 and Rely III 12 come from the labels of those products
---   (diquat dibromide 24, glufosinate 12).
+--   Tribune 24 comes from the diquat dibromide label.
+--   Rely III is NOT 12 and NOT an herbicide. It is a Simplot soil surfactant
+--   with no EPA number and no restricted-entry interval, so it carries 0.
+--   The 12 it used to carry came from glufosinate, which is a different
+--   product; Christopher corrected the row on 2026-12-23.
 --   Crossroad 12 and Imidacloprid 12 come from Albaugh's Crossroad label
 --   and the imidacloprid 2F turf labels.
 --   Glyphosate 4 comes from Roundup Pro's label.
@@ -28,8 +33,9 @@
 --   The two 2,4-D rows carry 4, the stand-in for "until sprays have dried",
 --   which is the non-agricultural box that governs turf. The 48 hours on those
 --   labels sits in the agricultural box and Christopher corrected it once.
--- Fertilizers, iron, surfactants, Rapture and Podium stay 0, which is the
--- real answer for them. A 0 here prints as "no restricted-entry interval".
+-- Fertilizers, iron, surfactants (Rely III included), Rapture and Podium stay
+-- 0, which is the real answer for them. A 0 here prints as "no
+-- restricted-entry interval".
 -- Never copy these into the live library, which is still waiting on its own
 -- label reads.
 --

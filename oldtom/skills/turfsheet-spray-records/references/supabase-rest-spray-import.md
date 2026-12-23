@@ -25,6 +25,11 @@ signal_word, notes, is_active
 Prefer **one POST per product** to avoid PGRST102.
 
 ## spray_mix_templates
+
+A recipe is written **per tank**. `tank_size_gal` is the tank its amounts are
+written for and `gallons_per_acre` is the carrier rate that tank covers. Since
+2026-12-23 each product row carries `amount`, `unit` and `basis`:
+
 ```json
 {
   "name": "Creeks + Pond 18",
@@ -32,21 +37,36 @@ Prefer **one POST per product** to avoid PGRST102.
   "area_sqft": null,
   "tank_size_gal": 50,
   "carrier_rate": null,
+  "gallons_per_acre": 40,
   "products": [
     {
       "productId": 15,
-      "rate": "1.5",
-      "rateUnit": "gal/50gal",
-      "productName": "Glyphosate",
-      "amount": "1.5 gal"
+      "amount": 1.5,
+      "unit": "gal",
+      "basis": "per_tank"
     }
   ]
 }
 ```
 
-App save path expects at least `productId`, `rate`, `rateUnit`. Extra `productName`/`amount` are fine for human-readable JSONB.
+- `unit` is one of `lbs`, `oz`, `gal`, `qt`, `pt`, `fl oz`.
+- `basis` is one of `per_tank` (goes in every tank), `per_acre` (goes on every
+  acre the tank covers) or `per_1000sqft` (every 1,000 sq ft the tank covers).
+- `area_sqft` and `carrier_rate` stay NULL on a new template: no area belongs to
+  a mix, and `carrier_rate` was the ambiguous column `gallons_per_acre`
+  replaces.
 
-**`carrier_rate` is NUMERIC** — send `40`, never `"40 gal/A"`, or Postgres rejects the insert with `22P02 invalid input syntax for type numeric`. Put the unit text in `description` instead. (`products[].rate` / `rateUnit` are free text and do accept `"40 oz/A"`.)
+Older templates still hold `{productId, rate, rateUnit}`. That shape cannot be
+read (it says what the rate is per, not whether it is per tank or per acre), so
+the app shows an error naming the row and computes nothing for it. It never
+reads one as zero. Rewrite the row in the new shape when you touch it.
+
+The app save path reads `amount`, `unit` and `basis`. A `productName` key is
+still harmless as human-readable JSONB.
+
+**`carrier_rate` and `gallons_per_acre` are NUMERIC** — send `40`, never
+`"40 gal/A"`, or Postgres rejects the insert with `22P02 invalid input syntax
+for type numeric`. Put the unit text in `description` instead.
 
 ## New spray record — one function call (v1.4.0)
 
@@ -81,8 +101,16 @@ application_time, area_size, method, operator_id, applicator_license,
 recommended_by, equipment_used, temperature, wind_speed, wind_direction,
 humidity, weather_conditions, worker_protection_requirements,
 wps_contact_name, wps_contact_date, wps_contact_time, supervisor_name,
-supervisor_license, notes, source_media_path, source_transcript
+supervisor_license, notes, source_media_path, source_transcript,
+holes, surfaces, acres, gallons_mixed, gallons_sprayed, tank_count
 ```
+
+The six mix keys were added 2026-12-23 and are optional in the same way: an
+absent key stores NULL, so a payload with only the older keys saves exactly as
+it did before. Send `holes` and `surfaces` as JSON arrays of numbers and text
+(`[1, 2, 3]`, `["fairway"]`). Send `acres`, `gallons_mixed`, `gallons_sprayed`
+and `tank_count` as numbers. `leftover` is not a key: it is
+`gallons_mixed - gallons_sprayed`, and the record computes it.
 
 `worker_protection_exchange` is optional too and **must be sent as `false`** (Q2). Omitting it also stores false, but send it so the payload states the fact.
 
@@ -104,8 +132,16 @@ One object per product, **in label order**. `line_number` is the array position 
 
 ```
 epa_registration_number, active_ingredient, manufacturer, epa_lot_number,
-rate_unit, total_amount_used, amount_per_tank, target_pest, method
+rate_unit, total_amount_used, amount_per_tank, target_pest, method,
+product_id, total_used, total_used_unit
 ```
+
+`product_id`, `total_used` and `total_used_unit` were added 2026-12-23 and are
+optional: an absent key stores NULL, so an older payload saves as it did.
+`product_id` is the library row the line came from, `total_used` is the number
+of units actually used and `total_used_unit` is one of `lbs`, `oz`, `gal`, `qt`,
+`pt`, `fl oz`. `total_amount_used` stays the printed text (`36.67 lbs`) and the
+log still reads it; `total_used` is the same fact as a number.
 
 ### Full example
 

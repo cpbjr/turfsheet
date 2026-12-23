@@ -154,8 +154,10 @@ def main():
     if args.last:
         rows = supabase_get(base, key, "pesticide_applications", {
             "select": "id,application_date,area_applied,method,"
+                      "holes,surfaces,acres,gallons_mixed,gallons_sprayed,tank_count,"
                       "pesticide_application_products(line_number,product_name,amount_per_tank,"
-                      "application_rate,rate_unit,rei_hours,epa_registration_number)",
+                      "application_rate,rate_unit,rei_hours,epa_registration_number,"
+                      "product_id,total_used,total_used_unit)",
             "area_applied": f"ilike.*{args.area}*",
             "order": "application_date.desc,id.desc",
             "limit": "1",
@@ -163,7 +165,7 @@ def main():
         out["last_application"] = rows[0] if rows else None
 
     out["templates"] = supabase_get(base, key, "spray_mix_templates", {
-        "select": "id,name,tank_size_gal,carrier_rate,products",
+        "select": "id,name,tank_size_gal,gallons_per_acre,carrier_rate,products",
         "order": "id",
     })
 

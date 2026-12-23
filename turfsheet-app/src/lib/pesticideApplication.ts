@@ -11,6 +11,7 @@ import type {
 // The explicit extension keeps this module loadable by the node test runner,
 // which imports the real file rather than a copy.
 import { measureText } from './measure.ts';
+import { newKey } from './clientKey.ts';
 
 /**
  * IDAPA 02.03.03.101.01 requires pesticide records be kept two (2) years.
@@ -40,9 +41,21 @@ function intOrNull(value: string | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** A numeric column: a blank input is SQL NULL, a number is kept as typed. */
+function numberOrNull(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function blankProductLine(): ProductLineDraft {
   return {
-    key: crypto.randomUUID(),
+    // A client-only React key. On the LAN demo URL (plain http) crypto has no
+    // randomUUID, so this goes through the guarded helper and never throws.
+    key: newKey(),
     product_name: '',
     epa_registration_number: '',
     active_ingredient: '',
@@ -55,6 +68,9 @@ export function blankProductLine(): ProductLineDraft {
     rei_hours: '',
     target_pest: '',
     method: '',
+    product_id: null,
+    total_used: '',
+    total_used_unit: '',
   };
 }
 
@@ -85,6 +101,15 @@ export function toEventRow(event: EventDraft): Record<string, unknown> {
     supervisor_name: trimOrNull(event.supervisor_name),
     supervisor_license: trimOrNull(event.supervisor_license),
     notes: trimOrNull(event.notes),
+    // The mix side of the record. An empty hole list is NULL: no holes were
+    // chosen, which is not the same fact as zero holes. acres, gallons and the
+    // tank count are numbers; a blank input is NULL.
+    holes: Array.isArray(event.holes) && event.holes.length > 0 ? event.holes : null,
+    surfaces: Array.isArray(event.surfaces) && event.surfaces.length > 0 ? event.surfaces : null,
+    acres: numberOrNull(event.acres),
+    gallons_mixed: numberOrNull(event.gallons_mixed),
+    gallons_sprayed: numberOrNull(event.gallons_sprayed),
+    tank_count: numberOrNull(event.tank_count),
   };
 }
 
@@ -121,6 +146,9 @@ export function toProductRow(
     rei_hours: reiHours,
     target_pest: trimOrNull(line.target_pest),
     method: trimOrNull(line.method),
+    product_id: line.product_id ?? null,
+    total_used: numberOrNull(line.total_used),
+    total_used_unit: trimOrNull(line.total_used_unit),
   };
   if (applicationId) row.application_id = applicationId;
   return row;
