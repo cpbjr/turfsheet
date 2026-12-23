@@ -81,7 +81,7 @@ export const APPLICATION_SELECT = `
   entry_source, source_media_path, source_transcript,
   confirmed_by_staff_id, confirmed_at, confirmed_via,
   license_number_on_record, license_status_on_record,
-  holes, surfaces, acres, gallons_mixed, gallons_sprayed, tank_count,
+  holes, surfaces, acres, gallons_mixed, gallons_sprayed, tank_count, stock_excluded,
   products:pesticide_application_products (
     id, application_id, line_number, product_name, epa_registration_number, active_ingredient,
     manufacturer, epa_lot_number, application_rate, rate_unit, total_amount_used,
@@ -302,6 +302,9 @@ export function eventToDraft(
       gallons_mixed: event.gallons_mixed != null ? String(event.gallons_mixed) : '',
       gallons_sprayed: event.gallons_sprayed != null ? String(event.gallons_sprayed) : '',
       tank_count: event.tank_count != null ? String(event.tank_count) : '',
+      // Carried so an edit of a leftover record does not reset the flag to
+      // false and write the stock move the record was written to avoid.
+      stock_excluded: Boolean(event.stock_excluded),
     },
     lines: (event.products ?? [])
       .slice()

@@ -35,7 +35,9 @@ import {
     isWithinRetention,
     maxReiHours,
     resolveMethod,
+    buildLeftoverDraft,
 } from '../lib/pesticideApplication';
+import { inventorySettings } from '../lib/courseSettings';
 import {
     formatTimeLeft,
     reiClearAt,
@@ -46,6 +48,7 @@ import type {
     CalculatorRecordPayload,
     ChemicalProduct,
     CourseSettings,
+    LeftoverAnswer,
     PesticideApplicationDraft,
     PesticideApplicationWithProducts,
     Staff,
@@ -104,6 +107,13 @@ export default function PesticidePage() {
     // detail panel honest without re-rendering the log every second.
     const [now, setNow] = useState(() => Date.now());
 
+    /**
+     * Where leftover mix can go, read off the course row with its defaults
+     * filled in. Course data, never a constant here: the record form offers
+     * exactly what this course listed.
+     */
+    const leftoverDestinations = inventorySettings(courseSettings).leftoverDestinations;
+
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000);
         return () => window.clearInterval(timer);
@@ -157,7 +167,7 @@ export default function PesticidePage() {
         return apps;
     };
 
-    const handleSave = async (draft: PesticideApplicationDraft) => {
+    const handleSave = async (draft: PesticideApplicationDraft, leftover?: LeftoverAnswer) => {
         try {
             setError(null);
             setStatusMessage(null);
@@ -171,16 +181,49 @@ export default function PesticidePage() {
                 n > 1
                     ? `Recorded application with ${n} products.`
                     : 'Recorded application.';
+
+            // The leftover record is written second, after the application it
+            // belongs to is already saved. If it fails, the spray is still on
+            // the log and the message says which half did not land. A second
+            // row is never worth losing the first, and the first is never
+            // written twice to make up for it.
+            let leftoverLine: string | null = null;
+            let leftoverFailure: string | null = null;
+            if (leftover) {
+                try {
+                    const leftoverDraft = buildLeftoverDraft(
+                        draft,
+                        leftover.destination,
+                        leftover.gallons
+                    );
+                    if (leftoverDraft) {
+                        await insertPesticideApplication(leftoverDraft);
+                        await refreshApplications();
+                        leftoverLine = `Leftover: ${leftover.gallons} gal recorded on ${leftover.destination}.`;
+                    }
+                } catch (err) {
+                    leftoverFailure = err instanceof Error ? err.message : 'insert failed';
+                }
+            }
+
+            if (leftoverFailure !== null) {
+                setStatusMessage(`Recorded application. Leftover record not saved: ${leftoverFailure}`);
+                return;
+            }
+
             // Card 1d: what the database kept on the record, said in the same
             // breath as the save. An expired or absent license never blocks the
             // save (rule 1), so this line is where the flag is read.
             const kept = licenseOnRecord(saved);
-            if (!kept.copied) {
-                setStatusMessage(base);
-                return;
+            const parts = [base];
+            if (kept.copied) {
+                parts.push(kept.flag ?? `License on record: ${kept.label}.`);
             }
-            setStatusMessage([base, kept.flag ?? `License on record: ${kept.label}.`].join(' '));
-            setStatusFlag(kept.flag !== null);
+            if (leftoverLine !== null) {
+                parts.push(leftoverLine);
+            }
+            setStatusMessage(parts.join(' '));
+            setStatusFlag(kept.copied && kept.flag !== null);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to record application';
             setError(message);
@@ -852,6 +895,7 @@ export default function PesticidePage() {
                     staffMembers={staffMembers}
                     products={products}
                     calculatorPrefill={calculatorPrefill}
+                    leftoverDestinations={leftoverDestinations}
                 />
             </Modal>
 

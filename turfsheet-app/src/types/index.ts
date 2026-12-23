@@ -405,6 +405,12 @@ export interface PesticideApplicationEvent {
   acres?: number | null;
   gallons_mixed?: number | null;
   gallons_sprayed?: number | null;
+  /**
+   * True when this record was written without changing stock: the leftover mix
+   * sprayed on the rough or the range. turfsheet.record_spray_stock_move()
+   * skips every line of such a row, so the product is not subtracted twice.
+   */
+  stock_excluded?: boolean;
   tank_count?: number | null;
   created_at: string;
   updated_at: string;
@@ -513,6 +519,8 @@ export interface EventDraft {
   gallons_mixed: string;
   gallons_sprayed: string;
   tank_count: string;
+  /** Leftover records set this true so the database writes no stock move. */
+  stock_excluded?: boolean;
 }
 
 /** Write-side draft for one product line. */
@@ -543,6 +551,18 @@ export interface ProductLineDraft {
 export interface PesticideApplicationDraft {
   event: EventDraft;
   lines: ProductLineDraft[];
+}
+
+/**
+ * Where the mix left in the tank went, answered at record time.
+ *
+ * The form hands this back with the draft when the answer is a real
+ * destination. It is not part of the record's own columns: it becomes a second
+ * application row with stock_excluded set.
+ */
+export interface LeftoverAnswer {
+  destination: string;
+  gallons: number;
 }
 
 /**
