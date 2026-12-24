@@ -10,6 +10,8 @@ import {
 } from '../../lib/pesticideData';
 import { useAuth } from '../../contexts/useAuth';
 import { inventorySettings } from '../../lib/courseSettings';
+import { todayInCourseTimeZone } from '../../lib/courseDate';
+import { useCourseTimeZone } from '../../lib/useCourseTimeZone';
 import { convertAmount, formatOnHand, roleAllowed, unitGroup } from '../../lib/stockMath';
 import type { ChemicalProduct, CourseSettings, InventoryOnHand, Staff, StockMove, StockMoveKind, StockUnit } from '../../types';
 
@@ -32,13 +34,6 @@ interface InventoryTabProps {
     staff?: Staff[];
     /** Called after a product edit so the page's product list stays current. */
     onProductsChanged?: () => void | Promise<void>;
-}
-
-/** Today in the browser's own timezone, as a date input wants it. */
-function todayInput(): string {
-    const now = new Date();
-    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-    return local.toISOString().slice(0, 10);
 }
 
 /** The units a product's stock unit can convert to: its own group, nothing else. */
@@ -72,6 +67,9 @@ function signed(amount: number, unit: string): string {
 export default function InventoryTab({ products, courseSettings, staff, onProductsChanged }: InventoryTabProps) {
     const { session } = useAuth();
     const signedInEmail = session?.user?.email ?? null;
+    /** The course's day, not the browser's: a stock move defaults to it. */
+    const timeZone = useCourseTimeZone();
+    const today = todayInCourseTimeZone(timeZone);
     const [onHand, setOnHand] = useState<InventoryOnHand[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -85,7 +83,7 @@ export default function InventoryTab({ products, courseSettings, staff, onProduc
     const [formProduct, setFormProduct] = useState('');
     const [formAmount, setFormAmount] = useState('');
     const [formUnit, setFormUnit] = useState<StockUnit>('lbs');
-    const [formDate, setFormDate] = useState(todayInput);
+    const [formDate, setFormDate] = useState(today);
     const [formNote, setFormNote] = useState('');
     const [saving, setSaving] = useState(false);
 
@@ -154,7 +152,7 @@ export default function InventoryTab({ products, courseSettings, staff, onProduc
         setFormProduct('');
         setFormAmount('');
         setFormUnit('lbs');
-        setFormDate(todayInput());
+        setFormDate(today);
         setFormNote('');
     };
 
@@ -205,7 +203,7 @@ export default function InventoryTab({ products, courseSettings, staff, onProduc
             setSaving(true);
             await insertStockMove({
                 product_id: selectedProduct.id,
-                occurred_on: formDate || todayInput(),
+                occurred_on: formDate || today,
                 kind: mode,
                 amount,
                 note: formNote,

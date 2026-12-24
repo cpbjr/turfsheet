@@ -34,6 +34,8 @@ import {
 import type { MixTankHold, ProductTankHold } from '../../lib/tankHold';
 import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
 import { licenseOnRecord } from '../../lib/licenseOnRecord';
+import { todayInCourseTimeZone } from '../../lib/courseDate';
+import { useCourseTimeZone } from '../../lib/useCourseTimeZone';
 import { sameId } from '../../lib/utils';
 import ProductLineFields from './ProductLineFields';
 
@@ -71,8 +73,7 @@ function weatherCodeToDescription(code: number): string {
     return 'Other';
 }
 
-function blankEvent(darrylId: string): EventDraft {
-    const today = new Date().toISOString().split('T')[0];
+function blankEvent(darrylId: string, today: string): EventDraft {
     const now = new Date().toTimeString().slice(0, 5);
     return {
         application_date: today,
@@ -117,6 +118,10 @@ export default function PesticideForm({
 }: PesticideFormProps) {
     const darrylId = staffMembers.find((s) => s.name === 'Darryl')?.id?.toString() || '';
 
+    /** The course's day, not the browser's: a new record defaults to it. */
+    const timeZone = useCourseTimeZone();
+    const today = todayInCourseTimeZone(timeZone);
+
     /**
      * The license the database kept on this record when it was first saved
      * (card 1d). Read-only: the trigger fills these once and never rewrites
@@ -127,7 +132,7 @@ export default function PesticideForm({
 
     const [event, setEvent] = useState<EventDraft>(() => {
         if (initialData) return eventToDraft(initialData).event;
-        return blankEvent(darrylId);
+        return blankEvent(darrylId, today);
     });
 
     const [lines, setLines] = useState<ProductLineDraft[]>(() => {
