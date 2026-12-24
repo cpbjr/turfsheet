@@ -6,9 +6,9 @@ Nutriculture Spoon-Feeding Formula,FERTILIZER,Plant Marvel,,,,,0,3.0000,oz/1000s
 Extreme Green 20,IRON_SUPPLEMENT,"Colorpak / PerformancePak (Simplot, Boise ID)",,"Ferrous sulfate heptahydrate (20% Fe, 12% S)",20.000,,0,3.0000,oz/1000sqft,2.00,CAUTION,"Will stain concrete, clothing, and equipment. Avoid application to sidewalks and cart paths. May cause temporary darkening of turf. Avoid application during extreme heat above 90F.",,,90,,t
 Multi-K GG,FERTILIZER,Haifa,,Potassium Nitrate,,13-0-46,0,,oz/1000sqft,2.00,,,,,,,t
 46-0-0 Prilled Nitrogen,FERTILIZER,Wilbur-Ellis,,Urea Nitrogen,46.000,46-0-0,0,,oz/1000sqft,2.00,,,,,,,t
-Crossroad,HERBICIDE,"Agri Star / Albaugh, LLC",,,,,12,,oz/1000sqft,2.00,,,,,,,t
+Crossroad,HERBICIDE,"Agri Star / Albaugh, LLC",,"2,4-D butoxyethyl ester 34.4%, triclopyr BEE 16.5%",,,12,,oz/1000sqft,2.00,,,,,,,t
 Spray-007 (SurfPack),SURFACTANT,J.R. Simplot Company,,,,,0,,oz/1000sqft,2.00,,,,,,,t
-"2,4-D Amine 4",HERBICIDE,"Albaugh, LLC",99999-03,"2,4-dichlorophenoxyacetic acid",46.800,,4,,oz/1000sqft,2.00,DANGER,,,,,,t
+"2,4-D Amine 4",HERBICIDE,"Albaugh, LLC",99999-03,"2,4-dichlorophenoxyacetic acid",46.800,,4,0.7300,oz/1000sqft,2.00,DANGER,,,,,,t
 Chlorothalonil 720 SFT,FUNGICIDE,Control Solutions Inc. (ADAMA),99999-04,Chlorothalonil,54.000,,12,,oz/1000sqft,2.00,WARNING,,,,,,t
 Podium,PGR,"Syngenta Crop Protection, LLC",99999-05,Trinexapac-ethyl,11.300,,0,,oz/1000sqft,2.00,CAUTION,,,,,,t
 Glyphosate,HERBICIDE,,,Glyphosate,,,4,,gal/50gal,,CAUTION,,,,,,t
