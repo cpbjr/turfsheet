@@ -36,13 +36,14 @@ import {
 } from '../../lib/mixMath';
 import {
     keptMixWarning,
-    localDateString,
     mixKeyFor,
     mixTankHold,
     readTankHold,
     tankHoldWarning,
     TANK_HOLD_TONE_CLASS,
 } from '../../lib/tankHold';
+import { todayInCourseTimeZone } from '../../lib/courseDate';
+import { useCourseTimeZone } from '../../lib/useCourseTimeZone';
 import { formatOnHand, stockCheck } from '../../lib/stockMath';
 import type { PlanResult } from '../../lib/mixMath';
 import type { MixTankHold } from '../../lib/tankHold';
@@ -171,6 +172,9 @@ const SIGNAL_COLORS: Record<string, string> = {
 };
 
 export default function SprayCalculator({ onRecordApplication, keptRefreshKey }: SprayCalculatorProps) {
+    /** The course's day, not the browser's: a kept mix and its warning use it. */
+    const timeZone = useCourseTimeZone();
+    const courseToday = todayInCourseTimeZone(timeZone);
     const [products, setProducts] = useState<ChemicalProduct[]>([]);
     const [templates, setTemplates] = useState<SprayMixTemplate[]>([]);
     const [sprayers, setSprayers] = useState<Sprayer[]>([]);
@@ -627,8 +631,8 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
         () =>
             keptRow === null
                 ? null
-                : keptMixWarning(mixHold.source, keptRow.kept_on, localDateString()),
-        [keptRow, mixHold.source]
+                : keptMixWarning(mixHold.source, keptRow.kept_on, courseToday),
+        [keptRow, mixHold.source, courseToday]
     );
 
     const weatherAlerts = useMemo(() => {
@@ -695,7 +699,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
             const closed = await closeKeptMix(
                 keptRow.id,
                 keptRow.gallons,
-                localDateString(),
+                courseToday,
                 null
             );
             const rows = await fetchOpenKeptMixes().catch(() => [] as KeptMix[]);

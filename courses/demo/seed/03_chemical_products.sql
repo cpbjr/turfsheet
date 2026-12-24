@@ -5,7 +5,8 @@
 -- the live course and now reads "confirm jug for this course's turf uses.",
 -- and Rely III was corrected from a glufosinate herbicide to the Simplot soil
 -- surfactant it is (see the REI note below). Nothing else in the library names
--- a real course or a real person.
+-- a real course or a real person. Vigil's default rate was corrected to 0.73
+-- oz/1,000 sq ft, the label top for turf diseases, on 2026-12-24.
 --
 -- EPA registration numbers in this library are INVENTED. The export carried
 -- real numbers, and three of them belonged to other products: 81927-23 is

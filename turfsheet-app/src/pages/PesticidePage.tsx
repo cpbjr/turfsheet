@@ -46,9 +46,9 @@ import {
     buildLeftoverDraft,
 } from '../lib/pesticideApplication';
 import { keptConsumeDecision, keptEditDecision, keptKeepDecision } from '../lib/keptMix';
-import { localDateString } from '../lib/tankHold';
 import { planApplication, round2 } from '../lib/mixMath';
 import { inventorySettings } from '../lib/courseSettings';
+import { courseTimeZone, todayInCourseTimeZone } from '../lib/courseDate';
 import {
     formatTimeLeft,
     reiClearAt,
@@ -129,6 +129,9 @@ export default function PesticidePage() {
      * exactly what this course listed.
      */
     const leftoverDestinations = inventorySettings(courseSettings).leftoverDestinations;
+
+    /** The course's day, not the browser's: a kept mix with no date gets it. */
+    const courseToday = todayInCourseTimeZone(courseTimeZone(courseSettings?.timezone));
 
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -232,7 +235,7 @@ export default function PesticidePage() {
                         const decision = keptConsumeDecision({
                             keptRow: fresh,
                             credited,
-                            applicationDate: draft.event.application_date || localDateString(),
+                            applicationDate: draft.event.application_date || courseToday,
                             applicationId: saved.id,
                         });
                         if (decision.kind === 'reduce') {
@@ -281,7 +284,7 @@ export default function PesticidePage() {
                             gallons: leftover.gallons,
                             mixKey: mix.mixKey,
                             mixName: mix.templateName || '',
-                            applicationDate: draft.event.application_date || localDateString(),
+                            applicationDate: draft.event.application_date || courseToday,
                             applicationId: saved.id,
                             openRow,
                         });
@@ -399,7 +402,7 @@ export default function PesticidePage() {
                 const decision = keptEditDecision({
                     rows,
                     leftover,
-                    applicationDate: draft.event.application_date || localDateString(),
+                    applicationDate: draft.event.application_date || courseToday,
                 });
                 if (decision.kind === 'update') {
                     const changed = await reduceKeptMix(
