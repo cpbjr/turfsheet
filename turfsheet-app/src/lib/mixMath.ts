@@ -9,9 +9,12 @@
  * different facts: a 300 gallon tank that put out 280 gallons leaves 20 behind,
  * and the record stores both numbers, never their difference.
  *
- * Nothing here imports anything at runtime. The .mjs test imports this file
- * directly, and node 22 strips the type syntax on the way in.
+ * The only import is the kept-mix credit helper, which is itself import free, so
+ * the .mjs test can still import this file directly and node 22 strips the type
+ * syntax on the way in.
  */
+
+import { keptCredit } from './tankHold.ts';
 
 /** The units a label writes an amount in. Anything else is refused. */
 export type AmountUnit = 'lbs' | 'oz' | 'gal' | 'qt' | 'pt' | 'fl oz';
@@ -61,6 +64,10 @@ export type ParsedRecipeProduct =
 export interface PlanLoad {
     kind: 'full' | 'partial';
     gallons: number;
+    /** Gallons of this load that came from kept mix. Only the first load has any. */
+    keptGallons: number;
+    /** Gallons of this load that need fresh product: gallons - keptGallons. */
+    freshGallons: number;
     products: { productId: number; amount: number; unit: AmountUnit }[];
 }
 
@@ -89,6 +96,11 @@ export interface PlanInput {
      * the recipe tank.
      */
     loadTankGallons?: number | null;
+    /**
+     * Gallons of already-mixed product still in the tank from last time. They
+     * fill the first load, so only the rest of that load needs fresh product.
+     */
+    keptGallons?: number | null;
 }
 
 export type PlanResult =
@@ -102,6 +114,10 @@ export type PlanResult =
           tankCount: number;
           loads: PlanLoad[];
           totals: ProductTotal[];
+          /** Gallons of kept mix the first load used. */
+          keptCredited: number;
+          /** Gallons of kept mix still kept after this load. */
+          keptRemaining: number;
       }
     | { ok: false; error: string };
 
@@ -270,10 +286,10 @@ export function planLoads(
 
     const loads: PlanLoad[] = [];
     for (let i = 0; i < fullCount; i++) {
-        loads.push({ kind: 'full', gallons: tankGallons, products: [] });
+        loads.push({ kind: 'full', gallons: tankGallons, keptGallons: 0, freshGallons: tankGallons, products: [] });
     }
     if (remainder > 0) {
-        loads.push({ kind: 'partial', gallons: remainder, products: [] });
+        loads.push({ kind: 'partial', gallons: remainder, keptGallons: 0, freshGallons: remainder, products: [] });
     }
 
     return { loads, tankCount: round2(total / tankGallons) };
@@ -406,6 +422,9 @@ export function planApplication(input: PlanInput): PlanResult {
             tankCount,
             loads: [],
             totals: sumByProduct(rows),
+            // No water, no mix to keep: a dry application carries no kept credit.
+            keptCredited: 0,
+            keptRemaining: 0,
         };
     }
 
@@ -430,11 +449,21 @@ export function planApplication(input: PlanInput): PlanResult {
     }));
 
     const { loads, tankCount } = planLoads(gallonsMixed, loadTankGallons);
-    for (const load of loads) {
+
+    // Kept mix fills the first load before any fresh product goes in. The cap
+    // is that first load, so a 250 gal keep through a 175 gal machine credits
+    // 175 and leaves 75 kept. Every later load is all fresh.
+    const firstLoad = loads[0]?.gallons ?? 0;
+    const { credited, remaining } = keptCredit(input.keptGallons, firstLoad);
+
+    for (let i = 0; i < loads.length; i++) {
+        const load = loads[i];
+        load.keptGallons = i === 0 ? credited : 0;
+        load.freshGallons = round2(load.gallons - load.keptGallons);
         load.products = perTank.map((product) => ({
             productId: product.productId,
             unit: product.unit,
-            amount: (product.amount * load.gallons) / recipeTank,
+            amount: (product.amount * load.freshGallons) / recipeTank,
         }));
     }
 
@@ -455,6 +484,8 @@ export function planApplication(input: PlanInput): PlanResult {
         tankCount,
         loads,
         totals: sumByProduct(applied),
+        keptCredited: credited,
+        keptRemaining: remaining,
     };
 }
 

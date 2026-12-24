@@ -18,7 +18,12 @@ import {
     Truck,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { fetchCourseSettings, fetchInventoryOnHand } from '../../lib/pesticideData';
+import {
+    closeKeptMix,
+    fetchCourseSettings,
+    fetchInventoryOnHand,
+    fetchOpenKeptMixes,
+} from '../../lib/pesticideData';
 import { getCurrentWeather } from '../../services/weather';
 import { celsiusToFahrenheit, kmhToMph, whole } from '../../lib/weatherUnits';
 import {
@@ -29,8 +34,18 @@ import {
     remainingHoles,
     isDryRecipe,
 } from '../../lib/mixMath';
+import {
+    keptMixWarning,
+    localDateString,
+    mixKeyFor,
+    mixTankHold,
+    readTankHold,
+    tankHoldWarning,
+    TANK_HOLD_TONE_CLASS,
+} from '../../lib/tankHold';
 import { formatOnHand, stockCheck } from '../../lib/stockMath';
 import type { PlanResult } from '../../lib/mixMath';
+import type { MixTankHold } from '../../lib/tankHold';
 import type { StockCheckRow, StockNeed, StockOnHandRow } from '../../lib/stockMath';
 import type {
     CalculatorRecordPayload,
@@ -39,6 +54,7 @@ import type {
     CourseSettings,
     HoleGroup,
     InventoryOnHand,
+    KeptMix,
     Sprayer,
     SprayMixTemplate,
     SpraySurface,
@@ -65,6 +81,12 @@ interface CurrentConditions {
 
 interface SprayCalculatorProps {
     onRecordApplication?: (data: CalculatorRecordPayload) => void;
+    /**
+     * Bumped by the page whenever a kept-mix row changed somewhere else (a save,
+     * an edit, a consume). The open kept rows are refetched, so the credit this
+     * screen offers matches what the database holds.
+     */
+    keptRefreshKey?: number;
 }
 
 /**
@@ -148,7 +170,7 @@ const SIGNAL_COLORS: Record<string, string> = {
     DANGER: 'bg-red-100 border-red-400 text-red-800',
 };
 
-export default function SprayCalculator({ onRecordApplication }: SprayCalculatorProps) {
+export default function SprayCalculator({ onRecordApplication, keptRefreshKey }: SprayCalculatorProps) {
     const [products, setProducts] = useState<ChemicalProduct[]>([]);
     const [templates, setTemplates] = useState<SprayMixTemplate[]>([]);
     const [sprayers, setSprayers] = useState<Sprayer[]>([]);
@@ -157,6 +179,16 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
     const [acreage, setAcreage] = useState<CourseFeatureAcreage[]>([]);
     /** What the shed holds, per product, read from turfsheet.inventory_on_hand. */
     const [onHandRows, setOnHandRows] = useState<InventoryOnHand[]>([]);
+    /**
+     * Gallons of a mix still in the tank from last time, one row per mix key.
+     * A kept mix is an offer, never an obligation: the checkbox below turns the
+     * credit off for this load and leaves the row alone.
+     */
+    const [keptMixes, setKeptMixes] = useState<KeptMix[]>([]);
+    /** The mix key whose kept gallons the user unticked. Null means "use it". */
+    const [declinedKey, setDeclinedKey] = useState<string | null>(null);
+    /** What the last kept-mix write said, so the screen answers back. */
+    const [keptNote, setKeptNote] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
 
     // Typed answers only. Empty means "use the course default", which is
@@ -265,6 +297,7 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 { data: productRows },
                 settings,
                 stockRows,
+                keptRows,
             ] = await Promise.all([
                 supabase
                     .from('chemical_products')
@@ -276,17 +309,38 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 // be read still plans and records. An empty list says "not
                 // counted" rather than pretending the shelf is full.
                 fetchInventoryOnHand().catch(() => [] as InventoryOnHand[]),
+                // Same for the kept mix: a row that cannot be read is a credit
+                // not offered, never a plan that fails.
+                fetchOpenKeptMixes().catch(() => [] as KeptMix[]),
             ]);
 
             setProducts(productRows || []);
             setCourse(settings);
             setOnHandRows(stockRows);
+            setKeptMixes(keptRows);
 
             await Promise.all([fetchWeather(), fetchTemplates(), fetchSprayers(), fetchHoleGroups(), fetchAcreage()]);
             setLoading(false);
         };
         void load();
     }, [fetchWeather, fetchTemplates, fetchSprayers, fetchHoleGroups, fetchAcreage]);
+
+    /**
+     * A kept row changed on another screen (a save consumed it, an edit moved
+     * it). Refetch what is still open so this screen stops offering gallons
+     * that are already spent. A failed read leaves the list as it was.
+     */
+    useEffect(() => {
+        let stale = false;
+        fetchOpenKeptMixes()
+            .then((rows) => {
+                if (!stale) setKeptMixes(rows);
+            })
+            .catch(() => undefined);
+        return () => {
+            stale = true;
+        };
+    }, [keptRefreshKey]);
 
     // ------------------------------------------------------------------
     // Defaults are derived, not copied into state. That is what lets the
@@ -484,6 +538,28 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
         products: scriptedProducts,
     });
 
+    /**
+     * The mix's identity: its concentration per gallon of mix. A saved template
+     * and the same products typed by hand produce the same key, and a kept mix
+     * is only ever credited against the exact same dose.
+     */
+    const mixKey = useMemo(
+        () => mixKeyFor(scriptedProducts, recipeTank, ratePerAcre),
+        [scriptedProducts, recipeTank, ratePerAcre]
+    );
+
+    /** The open kept row for this exact mix, if there is one. */
+    const keptRow = useMemo(
+        () => (mixKey === null ? null : keptMixes.find((row) => row.mix_key === mixKey) ?? null),
+        [keptMixes, mixKey]
+    );
+
+    /**
+     * True when this load starts from the kept gallons. Unticking the box is
+     * remembered per mix key, so a new mix automatically uses its own row.
+     */
+    const creditOn = keptRow !== null && declinedKey !== mixKey;
+
     const plan: PlanResult = useMemo(
         () =>
             planApplication({
@@ -501,6 +577,8 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 gallonsMixed: gallonsValue === '' ? null : parseFloat(gallonsValue),
                 gallonsSprayed: gallonsValue === '' ? null : parseFloat(gallonsValue),
                 loadTankGallons: tankGallons > 0 ? tankGallons : recipeTank,
+                // Kept gallons fill the first load before any fresh product.
+                keptGallons: creditOn && keptRow !== null ? keptRow.gallons : null,
             }),
         [
             recipeTank,
@@ -511,6 +589,8 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
             tanksValue,
             gallonsValue,
             tankGallons,
+            creditOn,
+            keptRow,
         ]
     );
 
@@ -523,6 +603,32 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 .map((item) => products.find((p) => p.id === item.productId))
                 .filter((p): p is ChemicalProduct => !!p),
         [mixItems, products]
+    );
+
+    /**
+     * The mix's tank hold: the strictest value among its products, and "Not
+     * checked" whenever a product in the tank was never read. Advisory only:
+     * nothing on this screen is disabled by it.
+     */
+    const mixHold: MixTankHold = useMemo(
+        () =>
+            mixTankHold(
+                selectedProducts.map((product) => ({
+                    productId: product.id,
+                    productName: product.name,
+                    ...readTankHold(product),
+                }))
+            ),
+        [selectedProducts]
+    );
+
+    /** The kept row's age against the mix's own hold. Null when it is inside it. */
+    const keptAgeWarning = useMemo(
+        () =>
+            keptRow === null
+                ? null
+                : keptMixWarning(mixHold.source, keptRow.kept_on, localDateString()),
+        [keptRow, mixHold.source]
     );
 
     const weatherAlerts = useMemo(() => {
@@ -572,6 +678,36 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
         setSprayerTankInput('');
         setPlannedHoles([]);
         setRecordedHoles([]);
+        // A new mix starts from whatever it has kept, so the answer to the old
+        // mix's box does not follow it.
+        setDeclinedKey(null);
+        setKeptNote(null);
+    };
+
+    /**
+     * "No longer in the tank": the kept mix was dumped or spoiled. Closing the
+     * row stops it being offered. Nothing is subtracted for it: the gallons were
+     * never sprayed, so a shed count is what brings the shelf back in line.
+     */
+    const handleDumpKept = async () => {
+        if (!keptRow) return;
+        try {
+            const closed = await closeKeptMix(
+                keptRow.id,
+                keptRow.gallons,
+                localDateString(),
+                null
+            );
+            const rows = await fetchOpenKeptMixes().catch(() => [] as KeptMix[]);
+            setKeptMixes(rows);
+            setKeptNote(
+                closed
+                    ? 'Kept mix closed. If it was dumped, clear the shelf with a shed count.'
+                    : 'Kept mix changed on another screen.'
+            );
+        } catch {
+            setKeptNote('Kept mix not closed. Try again.');
+        }
     };
 
     const loadTemplate = (template: SprayMixTemplate) => {
@@ -607,9 +743,20 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
         });
     }, [scriptedProducts, recipeTank, ratePerAcre]);
 
-    const describeLoad = (index: number, kind: 'full' | 'partial', gallons: number) => {
-        if (kind === 'full') return `Tank ${index + 1}`;
-        return `Last load (${round2(gallons)} gal)`;
+    /**
+     * What a load is called. A load that starts from kept mix says so in the
+     * same breath: the tank size is the tank, the mix is what has to be made
+     * fresh. "Full tank 300 gal (mix 230 gal)" is the 70 kept plus 230 made up.
+     */
+    const describeLoad = (index: number, kind: 'full' | 'partial', gallons: number, freshGallons = gallons) => {
+        if (kind === 'full') {
+            return gallons > freshGallons
+                ? `Full tank ${round2(gallons)} gal (mix ${round2(freshGallons)} gal)`
+                : `Tank ${index + 1}`;
+        }
+        return gallons > freshGallons
+            ? `Partial tank ${round2(gallons)} gal (mix ${round2(freshGallons)} gal)`
+            : `Last load (${round2(gallons)} gal)`;
     };
 
     const handlePrintMixInstructions = () => {
@@ -628,7 +775,10 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
             products.find((p) => p.id === productId)?.name ?? `Product ${productId}`;
 
         const headCells = plan.loads
-            .map((load, i) => `<th>${describeLoad(i, load.kind, load.gallons)}</th>`)
+            .map(
+                (load, i) =>
+                    `<th>${describeLoad(i, load.kind, load.gallons, load.freshGallons)}</th>`
+            )
             .join('');
 
         const rows = plan.totals
@@ -647,6 +797,18 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                     </tr>`;
             })
             .join('');
+
+        const keptLine =
+            plan.keptCredited > 0 && keptRow !== null
+                ? `Kept ${round2(plan.keptCredited)} gal of this mix from ${keptRow.kept_on} used in this load.`
+                : '';
+        // The hold goes on the sheet that hangs on the tank, not only on screen.
+        const holdLine =
+            mixHold.kind !== 'not_checked'
+                ? `Tank hold: ${mixHold.label}${
+                      mixHold.source?.wording ? ` - ${mixHold.source.wording}` : ''
+                  }`
+                : 'Tank hold: Not checked';
 
         const html = `<!DOCTYPE html><html><head><title>Mix Instructions</title>
             <style>
@@ -692,6 +854,8 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
 
             <div class="notes-box">
                 <h3>Notes / Special Instructions</h3>
+                ${keptLine !== '' ? `<p style="margin:0 0 6px 0;">${keptLine}</p>` : ''}
+                <p style="margin:0;">${holdLine}</p>
             </div>
 
             <div class="footer">TurfSheet — Tank Mix Instructions — ${today}</div>
@@ -765,6 +929,12 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                 gallons_sprayed: String(round2(plan.gallonsSprayed)),
                 tank_count: String(plan.tankCount),
                 equipment_used: sprayers.find((s) => String(s.id) === sprayerId)?.name ?? '',
+                // The kept gallons are a fact about this load, and the record is
+                // where a person reading it later finds them.
+                notes:
+                    plan.keptCredited > 0 && keptRow !== null
+                        ? `Kept ${round2(plan.keptCredited)} gal of this mix from ${keptRow.kept_on} used in this load.`
+                        : '',
             },
             lines,
             mix: {
@@ -776,6 +946,13 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                     unit: p.unit,
                     basis: p.basis,
                 })),
+                // What the page needs to spend the kept row and to find it
+                // again, worked out from the draft's own gallons.
+                mixKey,
+                templateName: mixName || null,
+                loadTankGallons: tankGallons > 0 ? tankGallons : recipeTank,
+                keptMixId: creditOn && keptRow !== null ? keptRow.id : null,
+                keptGallons: plan.keptCredited,
             },
         });
     };
@@ -1420,6 +1597,108 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                             </div>
                         </div>
 
+                        {/* Tank hold: the strictest value among the products in
+                            this mix. It warns and never disables anything. An
+                            unchecked product keeps the panel neutral, and
+                            neutral is never a green tick. */}
+                        <div className={`border p-4 space-y-1 ${TANK_HOLD_TONE_CLASS[mixHold.tone]}`}>
+                            <p className="text-[0.6rem] font-heading font-black uppercase tracking-widest">
+                                Tank hold
+                            </p>
+                            <p className="text-sm font-heading font-black">{mixHold.label}</p>
+                            <p className="text-xs font-sans leading-relaxed">{mixHold.detail}</p>
+                            {mixHold.source?.wording &&
+                                !mixHold.detail.includes(mixHold.source.wording) && (
+                                    <p className="text-xs font-sans italic">
+                                        &ldquo;{mixHold.source.wording}&rdquo;
+                                        {mixHold.source.isRecommendation
+                                            ? ' (label recommendation)'
+                                            : ''}
+                                    </p>
+                                )}
+                            {mixHold.source?.sourceUrl && (
+                                <a
+                                    href={mixHold.source.sourceUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-xs font-sans underline"
+                                >
+                                    Label source
+                                </a>
+                            )}
+                            {tankHoldWarning(mixHold) !== null && (
+                                <p className="text-xs font-sans font-medium">
+                                    {tankHoldWarning(mixHold)}
+                                </p>
+                            )}
+                            {keptAgeWarning !== null && (
+                                <p className="text-xs font-sans font-medium">{keptAgeWarning}</p>
+                            )}
+                        </div>
+
+                        {/* Kept mix from last time. An offer: unticking it mixes
+                            fresh and leaves the row alone. */}
+                        {keptRow !== null && (
+                            <div className="border border-border-color bg-dashboard-bg p-4 space-y-2">
+                                <label className="flex items-center gap-3 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        className="w-4 h-4 accent-turf-green"
+                                        checked={creditOn}
+                                        onChange={(e) =>
+                                            setDeclinedKey(e.target.checked ? null : mixKey)
+                                        }
+                                    />
+                                    <span className="text-sm font-sans text-text-primary">
+                                        Use kept mix
+                                    </span>
+                                </label>
+                                {creditOn && (
+                                    <p className="text-xs font-sans text-text-secondary">
+                                        Starting from {round2(keptRow.gallons)} gal kept from{' '}
+                                        {keptRow.kept_on}: mixing fresh product for{' '}
+                                        {round2(planOk.gallonsMixed - planOk.keptCredited)} gal.
+                                    </p>
+                                )}
+                                {creditOn && planOk.keptRemaining > 0 && (
+                                    <p className="text-xs font-sans text-text-secondary">
+                                        {round2(planOk.keptRemaining)} gal stays kept.
+                                    </p>
+                                )}
+                                {!creditOn && (
+                                    <p className="text-xs font-sans text-text-secondary">
+                                        Using fresh product; the kept row is left open.
+                                    </p>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={handleDumpKept}
+                                    className="text-[0.7rem] font-heading font-black uppercase tracking-[0.15em] text-text-secondary hover:text-red-700"
+                                >
+                                    No longer in the tank
+                                </button>
+                            </div>
+                        )}
+
+                        {/* What the last kept-mix write said. It sits outside the
+                            kept block on purpose: closing the row removes that
+                            block, and the answer to the click has to outlive it.
+                            Dismissed by hand, or cleared when a new mix starts. */}
+                        {keptNote !== null && (
+                            <div className="border border-border-color bg-dashboard-bg p-4 flex items-start justify-between gap-3">
+                                <p className="text-xs font-sans text-text-secondary">
+                                    {keptNote}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => setKeptNote(null)}
+                                    className="shrink-0 text-[0.65rem] font-heading font-black uppercase tracking-[0.15em] text-text-secondary hover:text-text-primary"
+                                >
+                                    Dismiss
+                                </button>
+                            </div>
+                        )}
+
                         <div>
                             <h4 className="text-[0.65rem] font-heading font-black uppercase tracking-widest text-text-secondary mb-3">
                                 What Goes In Each Load
@@ -1431,7 +1710,12 @@ export default function SprayCalculator({ onRecordApplication }: SprayCalculator
                                             <th className="text-left px-4 py-2">Product</th>
                                             {planOk.loads.map((load, i) => (
                                                 <th key={i} className="text-left px-4 py-2">
-                                                    {describeLoad(i, load.kind, load.gallons)}
+                                                    {describeLoad(
+                                                        i,
+                                                        load.kind,
+                                                        load.gallons,
+                                                        load.freshGallons
+                                                    )}
                                                 </th>
                                             ))}
                                             <th className="text-left px-4 py-2">Total applied</th>

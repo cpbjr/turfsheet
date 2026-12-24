@@ -321,8 +321,41 @@ export interface ChemicalProduct {
   package_size?: number | null;
   /** bag, jug, case, tote. */
   package_name?: string | null;
+  /**
+   * How long the mix may stand before it goes out, read off the label. Course
+   * data: 'not_checked' means nobody read it, which is never the same as safe.
+   */
+  tank_hold_kind?: 'not_checked' | 'overnight' | 'same_day' | 'hours';
+  /** Set only when tank_hold_kind is 'hours'. */
+  tank_hold_hours?: number | null;
+  /** The label's own words, quoted back to the applicator. */
+  tank_hold_wording?: string | null;
+  /** Where that wording came from, so it can be checked again. */
+  tank_hold_source_url?: string | null;
+  /** True when the label recommends same-day use rather than requiring it. */
+  tank_hold_is_recommendation?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Gallons of a mix kept in the tank for the next spray of that same mix.
+ *
+ * One open row per mix key (turfsheet.kept_mixes has a partial unique index on
+ * mix_key where used_on is null), so a keep adds to the row that is already
+ * open instead of growing a second one. used_on is the day the rest was spent
+ * or dumped; used_application_id is the record that spent it.
+ */
+export interface KeptMix {
+  id: number;
+  mix_key: string;
+  mix_name: string;
+  gallons: number;
+  kept_on: string;
+  application_id: string | null;
+  used_on: string | null;
+  used_application_id: string | null;
+  created_at?: string;
 }
 
 // ============================================================
@@ -405,6 +438,12 @@ export interface PesticideApplicationEvent {
   acres?: number | null;
   gallons_mixed?: number | null;
   gallons_sprayed?: number | null;
+  /**
+   * True when this record was written without changing stock: the leftover mix
+   * sprayed on the rough or the range. turfsheet.record_spray_stock_move()
+   * skips every line of such a row, so the product is not subtracted twice.
+   */
+  stock_excluded?: boolean;
   tank_count?: number | null;
   created_at: string;
   updated_at: string;
@@ -513,6 +552,8 @@ export interface EventDraft {
   gallons_mixed: string;
   gallons_sprayed: string;
   tank_count: string;
+  /** Leftover records set this true so the database writes no stock move. */
+  stock_excluded?: boolean;
 }
 
 /** Write-side draft for one product line. */
@@ -546,6 +587,18 @@ export interface PesticideApplicationDraft {
 }
 
 /**
+ * Where the mix left in the tank went, answered at record time.
+ *
+ * The form hands this back with the draft when the answer is a real
+ * destination. It is not part of the record's own columns: it becomes a second
+ * application row with stock_excluded set.
+ */
+export interface LeftoverAnswer {
+  destination: string;
+  gallons: number;
+}
+
+/**
  * The recipe the calculator was working from, handed to the form so an edit of
  * the gallons sprayed recomputes the totals with the same math.
  */
@@ -553,6 +606,16 @@ export interface CalculatorMix {
   tankGallons: number;
   gallonsPerAcre: number;
   products: { productId: number; amount: number; unit: string; basis: string }[];
+  /** The concentration key that identifies this mix for kept-gallons credit. */
+  mixKey?: string | null;
+  /** The saved mix's name, for display only. Never part of the key. */
+  templateName?: string | null;
+  /** The sprayer's tank size the loads were split by. */
+  loadTankGallons?: number | null;
+  /** The kept row this record's first load was credited from. */
+  keptMixId?: number | null;
+  /** Gallons credited from that row when the record was handed over. */
+  keptGallons?: number | null;
 }
 
 /** Spray calculator hand-off into the application form. */

@@ -4,6 +4,7 @@ import type {
     CalculatorRecordPayload,
     ChemicalProduct,
     EventDraft,
+    LeftoverAnswer,
     PesticideApplicationDraft,
     PesticideApplicationWithProducts,
     ProductLineDraft,
@@ -14,22 +15,46 @@ import { celsiusToFahrenheit, kmhToMph, whole } from '../../lib/weatherUnits';
 import type { WeatherData } from '../../types/weather';
 import SelectWithOther from '../ui/SelectWithOther';
 import { METHOD_OPTIONS, EQUIPMENT_OPTIONS } from '../../lib/pesticideOptions';
-import { blankProductLine, reconcileMethods } from '../../lib/pesticideApplication';
+import {
+    appendLeftoverNote,
+    blankProductLine,
+    defaultLeftoverDestination,
+    isKeepDestination,
+    leftoverGallons,
+    reconcileMethods,
+} from '../../lib/pesticideApplication';
 import { newKey } from '../../lib/clientKey';
 import { describeAreaSize, planApplication, round2 } from '../../lib/mixMath';
+import {
+    keepOvernightWarning,
+    mixTankHold,
+    readTankHold,
+    TANK_HOLD_TONE_CLASS,
+} from '../../lib/tankHold';
+import type { MixTankHold, ProductTankHold } from '../../lib/tankHold';
 import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
 import { licenseOnRecord } from '../../lib/licenseOnRecord';
 import { sameId } from '../../lib/utils';
 import ProductLineFields from './ProductLineFields';
 
 interface PesticideFormProps {
-    onSubmit: (draft: PesticideApplicationDraft) => void;
+    /**
+     * The draft, plus where the leftover went when the answer was a real
+     * destination. A keep answer arrives as a note on the draft instead.
+     */
+    onSubmit: (draft: PesticideApplicationDraft, leftover?: LeftoverAnswer) => void;
     onCancel: () => void;
     staffMembers: Staff[];
     products?: ChemicalProduct[];
     /** Prefill from Spray Calculator (event + lines). */
     calculatorPrefill?: CalculatorRecordPayload | null;
     initialData?: PesticideApplicationWithProducts;
+    /**
+     * Where leftover mix can go, from course_settings.leftover_destinations.
+     * Course data: the form never carries a list of its own. Empty hides the
+     * question and never blocks the save.
+     */
+    leftoverDestinations?: string[];
 }
 
 function degreesToCardinal(deg: number): string {
@@ -88,6 +113,7 @@ export default function PesticideForm({
     products = [],
     calculatorPrefill,
     initialData,
+    leftoverDestinations = [],
 }: PesticideFormProps) {
     const darrylId = staffMembers.find((s) => s.name === 'Darryl')?.id?.toString() || '';
 
@@ -128,6 +154,25 @@ export default function PesticideForm({
     });
 
     const [weatherLoaded, setWeatherLoaded] = useState(false);
+    /**
+     * Where the mix left in the tank goes. It starts on the course's own default
+     * and only changes when the user picks another option, so typing a new
+     * gallons sprayed figure never quietly resets the answer.
+     */
+    const [leftoverDestination, setLeftoverDestination] = useState<string>(() =>
+        defaultLeftoverDestination(leftoverDestinations)
+    );
+    // The list arrives with the course row, which can land after this form
+    // mounts. If the answer already chosen is not one the course offers, move to
+    // the course's default: a destination that is not on the list must never be
+    // the one that is sent.
+    useEffect(() => {
+        setLeftoverDestination((current) =>
+            leftoverDestinations.length === 0 || leftoverDestinations.includes(current)
+                ? current
+                : defaultLeftoverDestination(leftoverDestinations)
+        );
+    }, [leftoverDestinations]);
     const [weatherData, setWeatherData] = useState<{
         temp_f: number;
         wind_mph: number;
@@ -416,10 +461,42 @@ export default function PesticideForm({
         }
 
         const reconciled = reconcileMethods(surviving, event.method);
-        onSubmit({
+        const draft: PesticideApplicationDraft = {
             event: { ...event, method: reconciled.eventMethod },
             lines: reconciled.lines,
-        });
+        };
+
+        // Where the mix left in the tank went. This never blocks the save: a
+        // blank answer or an empty destination list just writes the record the
+        // way it has always been written. An edit is an edit of one record, so
+        // it never answers this question and never grows a keep note.
+        if (!initialData && leftover !== null && leftover > 0) {
+            if (isKeepDestination(leftoverDestination)) {
+                // The note is what a person reads on the record. The answer is
+                // also handed back so the page can write the kept row, which is
+                // what lets the next load of this mix start from these gallons.
+                // Neither half can stop the record: the note is on the draft,
+                // and a failed kept write is only a status line.
+                onSubmit(
+                    {
+                        ...draft,
+                        event: {
+                            ...draft.event,
+                            notes: appendLeftoverNote(
+                                draft.event.notes,
+                                `Leftover: ${leftover} gal kept for the next spray.`
+                            ),
+                        },
+                    },
+                    { destination: leftoverDestination, gallons: leftover }
+                );
+                return;
+            }
+            onSubmit(draft, { destination: leftoverDestination, gallons: leftover });
+            return;
+        }
+
+        onSubmit(draft);
     };
 
     const addLine = () => setLines((prev) => [...prev, blankProductLine()]);
@@ -439,16 +516,42 @@ export default function PesticideForm({
 
     /**
      * Gallons mixed and gallons sprayed are two facts, so the leftover is what
-     * is left in the tank: mixed minus sprayed. It is shown, never stored.
+     * is left in the tank: mixed minus sprayed. It is shown, never stored. The
+     * figure comes from the shared helper so the screen, the keep note and the
+     * second record all read the same number.
      */
-    const mixedNumber = Number(event.gallons_mixed);
-    const sprayedNumber = Number(event.gallons_sprayed);
-    const leftover =
-        event.gallons_mixed.trim() !== '' &&
-        event.gallons_sprayed.trim() !== '' &&
-        Number.isFinite(mixedNumber) &&
-        Number.isFinite(sprayedNumber)
-            ? round2(mixedNumber - sprayedNumber)
+    const leftover = leftoverGallons(event);
+
+    /**
+     * This form's own tank hold, worked out from the products on its lines.
+     *
+     * The library id lives in selectedProductIds, not on the line
+     * (handleProductSelect never sets product_id), so the hold is read through
+     * that map. It is never taken from calculatorPrefill: a record typed by hand
+     * has no recipe, and reading a hold from a different screen's mix would be
+     * an assertion about a mix that is not this one.
+     */
+    const formMixHold: MixTankHold = useMemo(() => {
+        const items = lines
+            .map((line) => {
+                const id = selectedProductIds[line.key];
+                if (!id) return null;
+                const product = products.find((p) => String(p.id) === String(id));
+                if (!product) return null;
+                return {
+                    productId: product.id,
+                    productName: product.name,
+                    ...readTankHold(product),
+                };
+            })
+            .filter((item): item is ProductTankHold => item !== null);
+        return mixTankHold(items);
+    }, [lines, selectedProductIds, products]);
+
+    /** Shown while the answer is a keep and there is mix left in the tank. */
+    const keepWarning =
+        !initialData && leftover !== null && leftover > 0 && isKeepDestination(leftoverDestination)
+            ? keepOvernightWarning(formMixHold, leftover)
             : null;
 
     return (
@@ -743,7 +846,56 @@ export default function PesticideForm({
                                 : `${leftover} gal of mix left over.`}
                         </p>
                     )}
+                    {/* Where the rest of the tank went. The list is the course's
+                        own, so this form names no destination of its own. A new
+                        record only: an edit changes one record and never asks. */}
+                    {!initialData &&
+                        leftover !== null &&
+                        leftover > 0 &&
+                        leftoverDestinations.length > 0 && (
+                            <div className="pt-2">
+                                <label className={labelClasses} htmlFor="leftover-destination">
+                                    Where did the leftover go?
+                                </label>
+                                <select
+                                    id="leftover-destination"
+                                    className={inputClasses}
+                                    value={leftoverDestination}
+                                    onChange={(e) => setLeftoverDestination(e.target.value)}
+                                >
+                                    {leftoverDestinations.map((d) => (
+                                        <option key={d} value={d}>
+                                            {d}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                     {totalsError && <p className="text-xs font-sans text-red-700">{totalsError}</p>}
+
+                    {/* Keeping the tank for tomorrow. A warning names what the
+                        label says; an unread hold says so in neutral words.
+                        Nothing here disables the save. */}
+                    {!initialData && leftover !== null && leftover > 0 && isKeepDestination(leftoverDestination) && (
+                        <div className="pt-2 space-y-2">
+                            {keepWarning !== null && (
+                                <p className={`text-xs font-sans border p-2 leading-relaxed ${TANK_HOLD_TONE_CLASS.caution}`}>
+                                    {keepWarning}
+                                </p>
+                            )}
+                            {formMixHold.kind === 'not_checked' && (
+                                <p className={`text-xs font-sans border p-2 leading-relaxed ${TANK_HOLD_TONE_CLASS.neutral}`}>
+                                    Tank hold not checked for this mix. Not checked is not the same as safe.
+                                </p>
+                            )}
+                            {!calculatorPrefill?.mix && (
+                                <p className="text-xs font-sans text-text-secondary leading-relaxed">
+                                    No kept credit: this record has no mix recipe, so the keep is
+                                    written as a note only.
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

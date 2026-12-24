@@ -1,6 +1,7 @@
 import type {
   ApplicationMethod,
   EventDraft,
+  PesticideApplicationDraft,
   PesticideApplicationEvent,
   PesticideApplicationProduct,
   PesticideApplicationWithProducts,
@@ -12,6 +13,7 @@ import type {
 // which imports the real file rather than a copy.
 import { measureText } from './measure.ts';
 import { newKey } from './clientKey.ts';
+import { round2 } from './mixMath.ts';
 
 /**
  * IDAPA 02.03.03.101.01 requires pesticide records be kept two (2) years.
@@ -74,6 +76,176 @@ export function blankProductLine(): ProductLineDraft {
   };
 }
 
+/**
+ * Leftover mix, answered where the record is written.
+ *
+ * When gallons mixed runs past gallons sprayed, the rest of the tank has to go
+ * somewhere. Keeping it for the next spray is a note on today's record. Spraying
+ * it on the rough or the range is its own record, and that record must not
+ * subtract stock a second time, so it is written with stock_excluded = true.
+ *
+ * The destination list is course data (course_settings.leftover_destinations).
+ * Only the keep phrase lives here, because the code has to recognise the answer
+ * it writes itself.
+ */
+export const KEEP_FOR_NEXT_SPRAY_DESTINATION = 'keep for the next spray';
+
+/**
+ * True when the answer means the mix stays in the tank: the keep phrase, or no
+ * answer at all. A blank answer writes no second record either, which is why it
+ * counts as a keep: nothing was sprayed anywhere else.
+ */
+export function isKeepDestination(destination: string | null | undefined): boolean {
+  const text = String(destination ?? '').trim().toLowerCase();
+  return text === '' || text === KEEP_FOR_NEXT_SPRAY_DESTINATION;
+}
+
+/**
+ * True only when the answer is explicitly the keep phrase.
+ *
+ * `isKeepDestination` above reads a blank answer as a keep too, because a blank
+ * means nothing was sprayed anywhere else. Writing a kept-mix row is a stronger
+ * claim than writing a note, so it needs the answer to actually say so: a blank
+ * destination (no list on the course, or an empty select) writes no row.
+ */
+export function isExplicitKeepDestination(destination: string | null | undefined): boolean {
+  const text = String(destination ?? '').trim();
+  return text !== '' && isKeepDestination(text);
+}
+
+/**
+ * Gallons left in the tank: mixed minus sprayed, to the same two places the
+ * screen shows. Null until both boxes hold a number, because half a subtraction
+ * is not an answer. A negative result is left as it is: spraying more than was
+ * mixed is a fact the recorder should see, not something to hide at zero.
+ */
+export function leftoverGallons(
+  event: Pick<EventDraft, 'gallons_mixed' | 'gallons_sprayed'>
+): number | null {
+  const mixedText = String(event?.gallons_mixed ?? '').trim();
+  const sprayedText = String(event?.gallons_sprayed ?? '').trim();
+  if (mixedText === '' || sprayedText === '') return null;
+  const mixed = Number(mixedText);
+  const sprayed = Number(sprayedText);
+  if (!Number.isFinite(mixed) || !Number.isFinite(sprayed)) return null;
+  return round2(mixed - sprayed);
+}
+
+/**
+ * Add a line to a note without losing what is already there. The same line is
+ * kept once, so re-saving a record does not stack copies of the keep note.
+ */
+export function appendLeftoverNote(notes: string | null | undefined, line: string): string {
+  const base = String(notes ?? '').trim();
+  const addition = String(line ?? '').trim();
+  if (addition === '') return base;
+  if (base === '') return addition;
+  const existing = base.split('\n').map((entry) => entry.trim());
+  if (existing.includes(addition)) return base;
+  return `${base}\n${addition}`;
+}
+
+/**
+ * The answer that fills the screen before the user touches it: the keep phrase
+ * when the course lists it, otherwise whatever the course put first, otherwise
+ * nothing. Trimmed and case-insensitive on the keep phrase, then returned in the
+ * course's own spelling so the option the user sees is the option that is sent.
+ */
+export function defaultLeftoverDestination(destinations: string[] | null | undefined): string {
+  const list = Array.isArray(destinations) ? destinations : [];
+  const options = list.filter(
+    (entry): entry is string => typeof entry === 'string' && entry.trim() !== ''
+  );
+  const keep = options.find(
+    (entry) => entry.trim().toLowerCase() === KEEP_FOR_NEXT_SPRAY_DESTINATION
+  );
+  if (keep !== undefined) return keep;
+  return options.length > 0 ? options[0] : '';
+}
+
+/**
+ * The second record for leftover mix sprayed somewhere else.
+ *
+ * Null when there is nothing to write: no leftover, a keep answer, a blank
+ * destination, or no mixed gallons to take the products' share of. The parent
+ * draft is read, never changed: it is already saved by the time this runs.
+ *
+ * Each line carries the same products at the leftover's share of the mix, so the
+ * record reads as its own application. stock_excluded = true is what stops
+ * turfsheet.record_spray_stock_move() subtracting those products again.
+ */
+export function buildLeftoverDraft(
+  parent: PesticideApplicationDraft,
+  destination: string,
+  leftover: number | null | undefined
+): PesticideApplicationDraft | null {
+  const gallons = typeof leftover === 'number' ? leftover : Number(leftover);
+  if (!Number.isFinite(gallons) || round2(gallons) <= 0) return null;
+  const target = String(destination ?? '').trim();
+  if (target === '' || isKeepDestination(target)) return null;
+  const mixed = Number(parent.event.gallons_mixed);
+  if (!Number.isFinite(mixed) || mixed <= 0) return null;
+
+  const rounded = round2(gallons);
+  const fraction = rounded / mixed;
+
+  return {
+    event: {
+      ...parent.event,
+      holes: [],
+      surfaces: [],
+      acres: '',
+      area_applied: target,
+      area_size: '',
+      gallons_mixed: String(rounded),
+      gallons_sprayed: String(rounded),
+      tank_count: '',
+      stock_excluded: true,
+      notes: `Leftover mix: ${rounded} gal applied to ${target}.`,
+    },
+    lines: parent.lines.map((line) => {
+      // A hand-typed line keeps its figure in the free-text amount box and
+      // leaves total_used blank. Number('') is 0, so a blank has to read as "no
+      // figure" here or the leftover record prints 0 for a recorder's 50, on a
+      // record Idaho keeps for two years.
+      const typedUsed = String(line.total_used ?? '').trim();
+      const typedAmount = String(line.total_amount_used ?? '').trim();
+      let used: number | null = null;
+      if (typedUsed !== '') {
+        const parsed = Number(typedUsed);
+        if (Number.isFinite(parsed)) used = parsed;
+      }
+      if (used === null) {
+        // The leading number only: "50", "50 lbs", "50.5" all read, and
+        // "about 50" reads nothing because the figure is not at the front.
+        const leading = typedAmount.match(/^\d+(?:\.\d+)?/);
+        if (leading) used = Number(leading[0]);
+      }
+      // A line with no number at all has no share to take. Copying both fields
+      // unchanged keeps a blank line blank; scaling it would print NaN.
+      const scaled = used === null ? null : round2(used * fraction);
+      const typedUnit = String(line.total_used_unit ?? '').trim();
+      const amountWords = typedAmount.split(/\s+/).filter((word) => word !== '');
+      const typedTrailingUnit = amountWords.length > 1 ? amountWords[amountWords.length - 1] : '';
+      const unit = typedUnit !== '' ? typedUnit : typedTrailingUnit;
+      const next: ProductLineDraft = {
+        ...line,
+        key: newKey(),
+        total_used: scaled === null ? line.total_used : String(scaled),
+        total_amount_used:
+          scaled === null
+            ? line.total_amount_used
+            : unit === ''
+              ? scaled.toFixed(2)
+              : `${scaled.toFixed(2)} ${unit}`,
+      };
+      // A new line on a new record: no id, so the insert creates it.
+      delete next.id;
+      return next;
+    }),
+  };
+}
+
 /** EventDraft -> turfsheet.pesticide_applications row. */
 export function toEventRow(event: EventDraft): Record<string, unknown> {
   return {
@@ -110,6 +282,10 @@ export function toEventRow(event: EventDraft): Record<string, unknown> {
     gallons_mixed: numberOrNull(event.gallons_mixed),
     gallons_sprayed: numberOrNull(event.gallons_sprayed),
     tank_count: numberOrNull(event.tank_count),
+    // A leftover record is written with this true, and the stock trigger skips
+    // every line of a stock-excluded parent. Absent means false: an ordinary
+    // application does change the count.
+    stock_excluded: Boolean(event.stock_excluded),
   };
 }
 

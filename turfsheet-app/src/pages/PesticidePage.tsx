@@ -26,16 +26,29 @@ import {
     deletePesticideApplication,
     fetchApplicationHistory,
     fetchCourseSettings,
+    fetchKeptMix,
+    fetchKeptMixesForApplication,
+    fetchOpenKeptMixes,
     fetchPesticideApplications,
+    insertKeptMix,
     insertPesticideApplication,
+    addToKeptMix,
+    closeKeptMix,
+    reduceKeptMix,
     updatePesticideApplication,
 } from '../lib/pesticideData';
 import {
     flattenEventsToLogLines,
+    isExplicitKeepDestination,
     isWithinRetention,
     maxReiHours,
     resolveMethod,
+    buildLeftoverDraft,
 } from '../lib/pesticideApplication';
+import { keptConsumeDecision, keptEditDecision, keptKeepDecision } from '../lib/keptMix';
+import { localDateString } from '../lib/tankHold';
+import { planApplication, round2 } from '../lib/mixMath';
+import { inventorySettings } from '../lib/courseSettings';
 import {
     formatTimeLeft,
     reiClearAt,
@@ -46,6 +59,7 @@ import type {
     CalculatorRecordPayload,
     ChemicalProduct,
     CourseSettings,
+    LeftoverAnswer,
     PesticideApplicationDraft,
     PesticideApplicationWithProducts,
     Staff,
@@ -99,10 +113,22 @@ export default function PesticidePage() {
      * banner says so in amber rather than reading like ordinary success.
      */
     const [statusFlag, setStatusFlag] = useState(false);
+    /**
+     * Bumped whenever a kept-mix row changed here. The calculator watches it and
+     * refetches what is still open, so a kept gallon can never be offered twice.
+     */
+    const [keptVersion, setKeptVersion] = useState(0);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     // The REI clock is minute-granular; a 60 s tick keeps the banner and the
     // detail panel honest without re-rendering the log every second.
     const [now, setNow] = useState(() => Date.now());
+
+    /**
+     * Where leftover mix can go, read off the course row with its defaults
+     * filled in. Course data, never a constant here: the record form offers
+     * exactly what this course listed.
+     */
+    const leftoverDestinations = inventorySettings(courseSettings).leftoverDestinations;
 
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -157,13 +183,19 @@ export default function PesticidePage() {
         return apps;
     };
 
-    const handleSave = async (draft: PesticideApplicationDraft) => {
+    const handleSave = async (draft: PesticideApplicationDraft, leftover?: LeftoverAnswer) => {
         try {
             setError(null);
             setStatusMessage(null);
             setStatusFlag(false);
             const saved = await insertPesticideApplication(draft);
-            await refreshApplications();
+            // The record is saved at this point. A refresh that fails is a
+            // display problem, never a lost spray, so it cannot report one.
+            try {
+                await refreshApplications();
+            } catch (err) {
+                console.warn('The application list did not refresh:', err);
+            }
             setIsAddModalOpen(false);
             setCalculatorPrefill(null);
             const n = draft.lines.length;
@@ -171,16 +203,166 @@ export default function PesticidePage() {
                 n > 1
                     ? `Recorded application with ${n} products.`
                     : 'Recorded application.';
+            // Every kept-mix line below is added to this list. Nothing in this
+            // function can throw its way back to the caller: a kept row that
+            // will not write is a sentence on the status line, and the spray
+            // record stays saved.
+            const lines: string[] = [base];
+            const mix = calculatorPrefill?.mix ?? null;
+
+            // 1. Spend the kept row this record was planned from, worked out
+            //    from the draft's own gallons, so editing them in the form
+            //    changes what is consumed.
+            if (mix?.keptMixId) {
+                try {
+                    const fresh = await fetchKeptMix(mix.keptMixId);
+                    if (fresh && (fresh.used_on === null || fresh.used_on === '')) {
+                        const replay = planApplication({
+                            recipe: {
+                                tankGallons: mix.tankGallons,
+                                gallonsPerAcre: mix.gallonsPerAcre,
+                                products: mix.products,
+                            },
+                            gallonsMixed: Number(draft.event.gallons_mixed) || 0,
+                            gallonsSprayed: Number(draft.event.gallons_sprayed) || 0,
+                            loadTankGallons: mix.loadTankGallons ?? undefined,
+                            keptGallons: fresh.gallons,
+                        });
+                        const credited = replay.ok ? replay.keptCredited : 0;
+                        const decision = keptConsumeDecision({
+                            keptRow: fresh,
+                            credited,
+                            applicationDate: draft.event.application_date || localDateString(),
+                            applicationId: saved.id,
+                        });
+                        if (decision.kind === 'reduce') {
+                            const changed = await reduceKeptMix(
+                                decision.id,
+                                decision.expectedGallons,
+                                decision.remaining
+                            );
+                            setKeptVersion((v) => v + 1);
+                            lines.push(
+                                changed
+                                    ? `Used ${credited} gal kept mix.`
+                                    : 'Kept mix changed on another screen; the kept amount was not changed.'
+                            );
+                        } else if (decision.kind === 'close') {
+                            const changed = await closeKeptMix(
+                                decision.id,
+                                decision.expectedGallons,
+                                decision.used_on,
+                                decision.used_application_id
+                            );
+                            setKeptVersion((v) => v + 1);
+                            lines.push(
+                                changed
+                                    ? `Used ${credited} gal kept mix.`
+                                    : 'Kept mix was already used on another screen; the kept amount was not changed.'
+                            );
+                        }
+                    }
+                } catch (err) {
+                    const message = err instanceof Error ? err.message : 'kept mix update failed';
+                    lines.push(`Kept mix not updated: ${message}`);
+                }
+            }
+
+            // 2. Write the kept row for what is still in the tank. Only an
+            //    explicit keep writes one, and only a record with a mix recipe
+            //    can, because the credit is keyed on the mix.
+            if (leftover && isExplicitKeepDestination(leftover.destination) && leftover.gallons > 0) {
+                try {
+                    if (mix?.mixKey) {
+                        const open = await fetchOpenKeptMixes();
+                        const openRow = open.find((row) => row.mix_key === mix.mixKey) ?? null;
+                        const decision = keptKeepDecision({
+                            keepPhrase: true,
+                            gallons: leftover.gallons,
+                            mixKey: mix.mixKey,
+                            mixName: mix.templateName || '',
+                            applicationDate: draft.event.application_date || localDateString(),
+                            applicationId: saved.id,
+                            openRow,
+                        });
+                        if (decision.kind === 'insert') {
+                            await insertKeptMix(decision.row);
+                            setKeptVersion((v) => v + 1);
+                            lines.push(
+                                `Kept ${round2(leftover.gallons)} gal for the next spray of ${
+                                    mix.templateName || 'this mix'
+                                }.`
+                            );
+                        } else if (decision.kind === 'add') {
+                            const changed = await addToKeptMix(
+                                decision.id,
+                                decision.expectedGallons,
+                                decision.gallons
+                            );
+                            setKeptVersion((v) => v + 1);
+                            lines.push(
+                                changed
+                                    ? `Kept ${round2(leftover.gallons)} gal for the next spray of ${
+                                          mix.templateName || 'this mix'
+                                      }.`
+                                    : 'Kept mix changed on another screen; the gallons were not added.'
+                            );
+                        }
+                    } else {
+                        lines.push(
+                            `Leftover ${round2(leftover.gallons)} gal noted; no kept credit because this record has no mix recipe.`
+                        );
+                    }
+                } catch (err) {
+                    const message = err instanceof Error ? err.message : 'kept mix insert failed';
+                    // The record is already saved, and the first line of the
+                    // status says so. This only names the half that did not land.
+                    lines.push(`Kept mix not saved: ${message}`);
+                }
+            }
+
+            // 3. The leftover record is written after the application it
+            // belongs to is already saved. If it fails, the spray is still on
+            // the log and the message says which half did not land. A second
+            // row is never worth losing the first, and the first is never
+            // written twice to make up for it.
+            let leftoverLine: string | null = null;
+            let leftoverFailure: string | null = null;
+            if (leftover) {
+                try {
+                    const leftoverDraft = buildLeftoverDraft(
+                        draft,
+                        leftover.destination,
+                        leftover.gallons
+                    );
+                    if (leftoverDraft) {
+                        await insertPesticideApplication(leftoverDraft);
+                        await refreshApplications();
+                        leftoverLine = `Leftover: ${leftover.gallons} gal recorded on ${leftover.destination}.`;
+                    }
+                } catch (err) {
+                    leftoverFailure = err instanceof Error ? err.message : 'insert failed';
+                }
+            }
+
+            if (leftoverFailure !== null) {
+                lines.push(`Leftover record not saved: ${leftoverFailure}`);
+                setStatusMessage(lines.join(' '));
+                return;
+            }
+
             // Card 1d: what the database kept on the record, said in the same
             // breath as the save. An expired or absent license never blocks the
             // save (rule 1), so this line is where the flag is read.
             const kept = licenseOnRecord(saved);
-            if (!kept.copied) {
-                setStatusMessage(base);
-                return;
+            if (kept.copied) {
+                lines.push(kept.flag ?? `License on record: ${kept.label}.`);
             }
-            setStatusMessage([base, kept.flag ?? `License on record: ${kept.label}.`].join(' '));
-            setStatusFlag(kept.flag !== null);
+            if (leftoverLine !== null) {
+                lines.push(leftoverLine);
+            }
+            setStatusMessage(lines.join(' '));
+            setStatusFlag(kept.copied && kept.flag !== null);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to record application';
             setError(message);
@@ -189,17 +371,70 @@ export default function PesticidePage() {
 
     const handleEditApplication = async (draft: PesticideApplicationDraft) => {
         if (!editingApplication) return;
+        // Captured before the modal closes: the kept rows this record wrote are
+        // found by the application id they were saved under.
+        const editingId = editingApplication.id;
         try {
             setError(null);
             setStatusMessage(null);
             await updatePesticideApplication(
-                editingApplication.id,
+                editingId,
                 draft,
                 editingApplication.products ?? []
             );
             await refreshApplications();
             setEditingApplication(null);
             setStatusMessage('Application updated.');
+
+            // The kept row this record wrote follows the edit. A row that was
+            // already spent is left alone: its gallons went into a later load,
+            // and rewriting the amount would make that load's arithmetic wrong.
+            // Every branch only reports.
+            try {
+                const rows = await fetchKeptMixesForApplication(editingId);
+                const leftover = round2(
+                    (Number(draft.event.gallons_mixed) || 0) -
+                        (Number(draft.event.gallons_sprayed) || 0)
+                );
+                const decision = keptEditDecision({
+                    rows,
+                    leftover,
+                    applicationDate: draft.event.application_date || localDateString(),
+                });
+                if (decision.kind === 'update') {
+                    const changed = await reduceKeptMix(
+                        decision.id,
+                        decision.expectedGallons,
+                        decision.gallons
+                    );
+                    setKeptVersion((v) => v + 1);
+                    if (!changed) {
+                        setStatusMessage(
+                            'Application updated. Kept mix changed on another screen; the kept amount was not changed.'
+                        );
+                    }
+                } else if (decision.kind === 'close') {
+                    const changed = await closeKeptMix(
+                        decision.id,
+                        decision.expectedGallons,
+                        decision.used_on,
+                        null
+                    );
+                    setKeptVersion((v) => v + 1);
+                    if (!changed) {
+                        setStatusMessage(
+                            'Application updated. Kept mix changed on another screen; the kept amount was not changed.'
+                        );
+                    }
+                } else if (decision.kind === 'already_used') {
+                    setStatusMessage(
+                        "This record's kept mix was already used; the kept amount was not changed."
+                    );
+                }
+            } catch (err) {
+                const message = err instanceof Error ? err.message : 'kept mix update failed';
+                setStatusMessage(`Application updated. Kept mix not updated: ${message}`);
+            }
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to update application';
             setError(message);
@@ -816,7 +1051,10 @@ export default function PesticidePage() {
             )}
             {activeTab === 'calculator' && (
                 <div className="pb-8">
-                    <SprayCalculator onRecordApplication={handleRecordFromCalculator} />
+                    <SprayCalculator
+                        onRecordApplication={handleRecordFromCalculator}
+                        keptRefreshKey={keptVersion}
+                    />
                 </div>
             )}
             {activeTab === 'inventory' && (
@@ -852,6 +1090,7 @@ export default function PesticidePage() {
                     staffMembers={staffMembers}
                     products={products}
                     calculatorPrefill={calculatorPrefill}
+                    leftoverDestinations={leftoverDestinations}
                 />
             </Modal>
 

@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import type { ChemicalProduct, ChemicalProductType, RateUnit, SignalWord } from '../../types';
+import type { TankHoldKind } from '../../lib/tankHold';
+import { initialFormState } from '../../lib/productFormState';
+import type { ProductFormState } from '../../lib/productFormState';
 
 interface ProductFormProps {
     onSubmit: (data: Omit<ChemicalProduct, 'id' | 'created_at' | 'updated_at'>) => void;
@@ -27,79 +30,16 @@ const RATE_UNITS: { value: RateUnit; label: string }[] = [
     { value: 'lbs/acre', label: 'lbs / acre' },
 ];
 
-interface ProductFormState {
-    name: string;
-    type: ChemicalProductType;
-    manufacturer: string;
-    epa_registration: string;
-    active_ingredient: string;
-    concentration_pct: string;
-    analysis: string;
-    rei_hours: string;
-    default_rate: string;
-    rate_unit: RateUnit;
-    carrier_volume_gal: string;
-    signal_word: string;
-    warnings: string;
-    max_wind_mph: string;
-    min_temp_f: string;
-    max_temp_f: string;
-    rain_delay_hours: string;
-    notes: string;
-    is_active: boolean;
-}
-
 /**
- * Seeds the form from the product being edited, or blank for a new one. Used as a lazy
- * useState initializer rather than a syncing effect — the parent mounts this component
- * fresh per product (and keys it), so props never change under a live form.
+ * The tank hold kinds, in the words the applicator reads on the label. The
+ * value is what the database stores; the label is what a person answers to.
  */
-function initialFormState(initialData?: ChemicalProduct): ProductFormState {
-    if (!initialData) {
-        return {
-            name: '',
-            type: 'HERBICIDE',
-            manufacturer: '',
-            epa_registration: '',
-            active_ingredient: '',
-            concentration_pct: '',
-            analysis: '',
-            rei_hours: '',
-            default_rate: '',
-            rate_unit: 'oz/1000sqft',
-            carrier_volume_gal: '2',
-            signal_word: '',
-            warnings: '',
-            max_wind_mph: '',
-            min_temp_f: '',
-            max_temp_f: '',
-            rain_delay_hours: '',
-            notes: '',
-            is_active: true,
-        };
-    }
-    return {
-        name: initialData.name,
-        type: initialData.type,
-        manufacturer: initialData.manufacturer || '',
-        epa_registration: initialData.epa_registration || '',
-        active_ingredient: initialData.active_ingredient || '',
-        concentration_pct: initialData.concentration_pct?.toString() || '',
-        analysis: initialData.analysis || '',
-        rei_hours: initialData.rei_hours != null ? String(initialData.rei_hours) : '',
-        default_rate: initialData.default_rate?.toString() || '',
-        rate_unit: initialData.rate_unit,
-        carrier_volume_gal: initialData.carrier_volume_gal.toString(),
-        signal_word: initialData.signal_word || '',
-        warnings: initialData.warnings || '',
-        max_wind_mph: initialData.max_wind_mph?.toString() || '',
-        min_temp_f: initialData.min_temp_f?.toString() || '',
-        max_temp_f: initialData.max_temp_f?.toString() || '',
-        rain_delay_hours: initialData.rain_delay_hours?.toString() || '',
-        notes: initialData.notes || '',
-        is_active: initialData.is_active,
-    };
-}
+const TANK_HOLD_KINDS: { value: TankHoldKind; label: string }[] = [
+    { value: 'not_checked', label: 'Not checked' },
+    { value: 'overnight', label: 'Overnight allowed' },
+    { value: 'same_day', label: 'Same day only' },
+    { value: 'hours', label: 'A number of hours' },
+];
 
 export default function ProductForm({ onSubmit, onCancel, initialData, existingNames }: ProductFormProps) {
     const [formData, setFormData] = useState<ProductFormState>(() => initialFormState(initialData));
@@ -129,6 +69,15 @@ export default function ProductForm({ onSubmit, onCancel, initialData, existingN
             alert('REI is required. Enter 0 when the label sets no restriction.');
             return;
         }
+        // A clock hold with no clock is not an answer. The database refuses it
+        // (the two columns move together), so say so here rather than on save.
+        if (formData.tank_hold_kind === 'hours') {
+            const hours = parseFloat(formData.tank_hold_hours);
+            if (!Number.isFinite(hours) || hours <= 0) {
+                alert('Enter the number of hours the label allows. It must be more than zero.');
+                return;
+            }
+        }
         onSubmit({
             name: formData.name,
             type: formData.type,
@@ -149,6 +98,15 @@ export default function ProductForm({ onSubmit, onCancel, initialData, existingN
             rain_delay_hours: formData.rain_delay_hours ? parseInt(formData.rain_delay_hours) : undefined,
             notes: formData.notes || undefined,
             is_active: formData.is_active,
+            // The tank hold, read off the label. A kind of hours carries the
+            // number; every other kind stores NULL for it, so the two columns
+            // can never disagree.
+            tank_hold_kind: formData.tank_hold_kind,
+            tank_hold_hours:
+                formData.tank_hold_kind === 'hours' ? parseFloat(formData.tank_hold_hours) : null,
+            tank_hold_wording: formData.tank_hold_wording.trim() || undefined,
+            tank_hold_source_url: formData.tank_hold_source_url.trim() || undefined,
+            tank_hold_is_recommendation: formData.tank_hold_is_recommendation,
         });
     };
 
@@ -377,6 +335,98 @@ export default function ProductForm({ onSubmit, onCancel, initialData, existingN
                     value={formData.warnings}
                     onChange={(e) => setFormData({ ...formData, warnings: e.target.value })}
                 />
+            </div>
+
+            {/* Tank hold: how long the mix may stand, read off this label. */}
+            <div className="border border-border-color p-4 space-y-4">
+                <div>
+                    <p className="text-[0.7rem] font-heading font-black uppercase tracking-widest text-text-primary">
+                        Tank hold
+                    </p>
+                    <p className="text-xs font-sans text-text-secondary mt-1">
+                        What the label says about mixing ahead. This warns on the calculator and on the
+                        record. It never stops a spray from being recorded, and "not checked" is not the
+                        same as safe.
+                    </p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                    <div>
+                        <label className={labelClasses}>Mix hold</label>
+                        <select
+                            className={inputClasses}
+                            value={formData.tank_hold_kind}
+                            onChange={(e) =>
+                                setFormData({
+                                    ...formData,
+                                    tank_hold_kind: e.target.value as TankHoldKind,
+                                })
+                            }
+                        >
+                            {TANK_HOLD_KINDS.map((kind) => (
+                                <option key={kind.value} value={kind.value}>
+                                    {kind.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    {formData.tank_hold_kind === 'hours' && (
+                        <div>
+                            <label className={labelClasses}>Hours *</label>
+                            <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                required
+                                className={inputClasses}
+                                placeholder="e.g. 24"
+                                value={formData.tank_hold_hours}
+                                onChange={(e) =>
+                                    setFormData({ ...formData, tank_hold_hours: e.target.value })
+                                }
+                            />
+                        </div>
+                    )}
+                </div>
+                <div>
+                    <label className={labelClasses}>Label wording</label>
+                    <input
+                        type="text"
+                        className={inputClasses}
+                        placeholder="e.g. Mix and apply them the same day"
+                        value={formData.tank_hold_wording}
+                        onChange={(e) =>
+                            setFormData({ ...formData, tank_hold_wording: e.target.value })
+                        }
+                    />
+                </div>
+                <div>
+                    <label className={labelClasses}>Source link</label>
+                    <input
+                        type="url"
+                        className={inputClasses}
+                        placeholder="https://..."
+                        value={formData.tank_hold_source_url}
+                        onChange={(e) =>
+                            setFormData({ ...formData, tank_hold_source_url: e.target.value })
+                        }
+                    />
+                </div>
+                <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        className="w-4 h-4 accent-turf-green"
+                        checked={formData.tank_hold_is_recommendation}
+                        onChange={(e) =>
+                            setFormData({
+                                ...formData,
+                                tank_hold_is_recommendation: e.target.checked,
+                            })
+                        }
+                    />
+                    <span className="text-sm font-sans text-text-primary">
+                        Label wording is a recommendation, not a restriction
+                    </span>
+                </label>
             </div>
 
             {/* Notes */}

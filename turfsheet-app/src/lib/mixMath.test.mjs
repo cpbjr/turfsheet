@@ -430,4 +430,182 @@ const fail = (result, label) => {
     );
 }
 
+// ---------------------------------------------------------------------------
+// 18. Kept mix credits the first load and nothing else
+//
+// A tank kept from last night is 70 gal of already-mixed product. The next
+// 300 gal load puts in fresh product for the 230 gal it has to make up, and the
+// totals still scale on the gallons actually sprayed.
+// ---------------------------------------------------------------------------
+
+{
+    const plan = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 300,
+            gallonsSprayed: 300,
+            keptGallons: 70,
+        }),
+        '18'
+    );
+    assert.equal(plan.loads.length, 1);
+    assert.equal(plan.loads[0].keptGallons, 70);
+    assert.equal(plan.loads[0].freshGallons, 230);
+    assert.equal(round2(plan.loads[0].products[0].amount), 76.67);
+    assert.equal(round2(plan.totals[0].amount), 100);
+    assert.equal(plan.keptCredited, 70);
+    assert.equal(plan.keptRemaining, 0);
+}
+
+// ---------------------------------------------------------------------------
+// 19. The two-day trace: 300 gal mixed and 230 sprayed on day 1, then 300
+//     sprayed on day 2 with 70 gal kept -> 76.67 + 100 = 176.67 lbs, the amount
+//     physically mixed across 530 gal.
+// ---------------------------------------------------------------------------
+
+{
+    const dayOne = ok(
+        planApplication({ recipe: recipe([lbs100]), gallonsMixed: 300, gallonsSprayed: 230 }),
+        '19a'
+    );
+    assert.equal(round2(dayOne.totals[0].amount), 76.67);
+    assert.equal(dayOne.keptCredited, 0);
+
+    const dayTwo = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 300,
+            gallonsSprayed: 300,
+            keptGallons: 70,
+        }),
+        '19b'
+    );
+    assert.equal(round2(dayTwo.totals[0].amount), 100);
+    assert.equal(
+        round2(dayOne.totals[0].amount + dayTwo.totals[0].amount),
+        176.67
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 20. Two full loads, 70 kept: the first load takes the kept gallons, the
+//     second is all fresh, and the totals are still the whole two tanks.
+// ---------------------------------------------------------------------------
+
+{
+    const plan = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 600,
+            gallonsSprayed: 600,
+            keptGallons: 70,
+        }),
+        '20'
+    );
+    assert.equal(plan.loads.length, 2);
+    assert.equal(plan.loads[0].keptGallons, 70);
+    assert.equal(plan.loads[0].freshGallons, 230);
+    assert.equal(plan.loads[1].keptGallons, 0);
+    assert.equal(plan.loads[1].freshGallons, 300);
+    assert.equal(round2(plan.loads[0].products[0].amount), 76.67);
+    assert.equal(round2(plan.loads[1].products[0].amount), 100);
+    assert.equal(round2(plan.totals[0].amount), 200);
+}
+
+// ---------------------------------------------------------------------------
+// 21. 70 kept into a 50 gal load: the credit stops at the first load, 20 gal
+//     stays kept, and the load takes no fresh product at all.
+// ---------------------------------------------------------------------------
+
+{
+    const plan = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 50,
+            gallonsSprayed: 50,
+            loadTankGallons: 50,
+            keptGallons: 70,
+        }),
+        '21'
+    );
+    assert.equal(plan.loads.length, 1);
+    assert.equal(plan.loads[0].keptGallons, 50);
+    assert.equal(plan.loads[0].freshGallons, 0);
+    assert.equal(plan.loads[0].products[0].amount, 0);
+    assert.equal(plan.keptCredited, 50);
+    assert.equal(plan.keptRemaining, 20);
+    assert.equal(round2(plan.totals[0].amount), 16.67);
+}
+
+// ---------------------------------------------------------------------------
+// 22. 250 kept through a 175 gal sprayer with 300 gal mixed: the first load is
+//     all kept, the second is all fresh, 75 gal stays kept.
+// ---------------------------------------------------------------------------
+
+{
+    const plan = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 300,
+            gallonsSprayed: 300,
+            loadTankGallons: 175,
+            keptGallons: 250,
+        }),
+        '22'
+    );
+    assert.equal(plan.loads.length, 2);
+    assert.equal(plan.loads[0].gallons, 175);
+    assert.equal(plan.loads[0].keptGallons, 175);
+    assert.equal(plan.loads[0].freshGallons, 0);
+    assert.equal(plan.loads[0].products[0].amount, 0);
+    assert.equal(plan.loads[1].gallons, 125);
+    assert.equal(plan.loads[1].freshGallons, 125);
+    assert.equal(round2(plan.loads[1].products[0].amount), 41.67);
+    assert.equal(plan.keptCredited, 175);
+    assert.equal(plan.keptRemaining, 75);
+    assert.equal(round2(plan.totals[0].amount), 100);
+}
+
+// ---------------------------------------------------------------------------
+// 23. No kept gallons: nothing changes, and the loads say so explicitly
+// ---------------------------------------------------------------------------
+
+{
+    const plan = ok(
+        planApplication({ recipe: recipe([lbs100]), gallonsMixed: 300, gallonsSprayed: 280 }),
+        '23'
+    );
+    assert.equal(plan.loads[0].keptGallons, 0);
+    assert.equal(plan.loads[0].freshGallons, 300);
+    assert.equal(plan.keptCredited, 0);
+    assert.equal(plan.keptRemaining, 0);
+
+    // A kept figure above the first load never makes fresh gallons negative.
+    const zeroLoad = ok(
+        planApplication({
+            recipe: recipe([lbs100]),
+            gallonsMixed: 300,
+            gallonsSprayed: 300,
+            keptGallons: 400,
+        }),
+        '23b'
+    );
+    assert.equal(zeroLoad.loads[0].freshGallons, 0);
+    assert.equal(round2(zeroLoad.loads[0].products[0].amount), 0);
+    assert.equal(zeroLoad.keptCredited, 300);
+
+    // A dry mix has no gallons to credit and no kept mix.
+    const dry = ok(
+        planApplication({
+            recipe: { tankGallons: 0, gallonsPerAcre: 0, products: [{ productId: 4, amount: 60, unit: 'lbs', basis: 'per_tank' }] },
+            tanks: 2,
+            keptGallons: 70,
+        }),
+        '23c'
+    );
+    assert.equal(dry.keptCredited, 0);
+    assert.equal(dry.keptRemaining, 0);
+    assert.deepEqual(dry.loads, []);
+}
+
 console.log('mixMath: all assertions passed');
