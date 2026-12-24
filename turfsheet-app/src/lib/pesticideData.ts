@@ -7,6 +7,7 @@ import type { PesticideAuditRow } from './auditDiff';
 import type {
   CourseSettings,
   InventoryOnHand,
+  KeptMix,
   PesticideApplicationDraft,
   PesticideApplicationProduct,
   PesticideApplicationWithProducts,
@@ -437,6 +438,119 @@ export async function updateProductPackage(
     })
     .eq('id', productId);
   if (error) throw error;
+}
+
+/**
+ * The kept-mix rows: gallons of a mix left in the tank for the next spray of
+ * that same mix.
+ *
+ * Every update here is guarded by the row still being open AND still holding
+ * the gallons the screen saw. A stale screen, a second tab or a double submit
+ * therefore changes nothing rather than spending the same gallons twice. Zero
+ * rows comes back as false, and the caller says so in its status line; a real
+ * PostgREST error is thrown, and the caller still only reports it.
+ */
+export const KEPT_MIX_SELECT = `
+  id, mix_key, mix_name, gallons, kept_on, application_id, used_on,
+  used_application_id, created_at
+`;
+
+/** The rows still in the tank, newest first. */
+export async function fetchOpenKeptMixes(): Promise<KeptMix[]> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .select(KEPT_MIX_SELECT)
+    .is('used_on', null)
+    .order('kept_on', { ascending: false })
+    .order('id', { ascending: false });
+  if (error) throw error;
+  return (data as KeptMix[] | null) ?? [];
+}
+
+/** One kept row, read fresh at save time so the credit is worked out on it. */
+export async function fetchKeptMix(id: number): Promise<KeptMix | null> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .select(KEPT_MIX_SELECT)
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as KeptMix | null) ?? null;
+}
+
+/** Every kept row written by one application, open or spent. */
+export async function fetchKeptMixesForApplication(applicationId: string): Promise<KeptMix[]> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .select(KEPT_MIX_SELECT)
+    .eq('application_id', applicationId)
+    .order('id', { ascending: true });
+  if (error) throw error;
+  return (data as KeptMix[] | null) ?? [];
+}
+
+/** Write a kept row. A failure throws so the caller can name it. */
+export async function insertKeptMix(row: {
+  mix_key: string;
+  mix_name: string;
+  gallons: number;
+  kept_on: string;
+  application_id: string | null;
+}): Promise<void> {
+  const { error } = await supabase.from('kept_mixes').insert([row]);
+  if (error) throw error;
+}
+
+/** Add gallons to an open row, keeping its older kept_on. */
+export async function addToKeptMix(
+  id: number,
+  expectedGallons: number,
+  gallons: number
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .update({ gallons })
+    .eq('id', id)
+    .is('used_on', null)
+    .eq('gallons', expectedGallons)
+    .select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Spend part of an open row and leave the rest kept. */
+export async function reduceKeptMix(
+  id: number,
+  expectedGallons: number,
+  remaining: number
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .update({ gallons: remaining })
+    .eq('id', id)
+    .is('used_on', null)
+    .eq('gallons', expectedGallons)
+    .select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Close an open row: the rest went out on a record, or was dumped. */
+export async function closeKeptMix(
+  id: number,
+  expectedGallons: number,
+  usedOn: string,
+  usedApplicationId: string | null
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('kept_mixes')
+    .update({ used_on: usedOn, used_application_id: usedApplicationId })
+    .eq('id', id)
+    .is('used_on', null)
+    .eq('gallons', expectedGallons)
+    .select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
 }
 
 /**

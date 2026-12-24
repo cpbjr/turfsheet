@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
   toEventRow,
   isKeepDestination,
+  isExplicitKeepDestination,
   leftoverGallons,
   appendLeftoverNote,
   buildLeftoverDraft,
@@ -609,6 +610,19 @@ for (const keep of ['keep for the next spray', 'Keep For The Next Spray ', '', n
 }
 assert.equal(isKeepDestination('rough'), false, 'the rough is not a keep answer');
 assert.equal(isKeepDestination('other'), false, 'other is not a keep answer');
+
+// 3b. The explicit keep answer, which is the only one that writes a kept row.
+// A blank answer is a keep for the note path but never for the kept-mix row.
+for (const keep of ['keep for the next spray', 'Keep For The Next Spray', '  Keep For The Next Spray  ']) {
+  assert.equal(isExplicitKeepDestination(keep), true, `explicit keep: ${JSON.stringify(keep)}`);
+}
+for (const notKeep of ['', '   ', null, undefined, 'rough', 'other']) {
+  assert.equal(
+    isExplicitKeepDestination(notKeep),
+    false,
+    `not an explicit keep: ${JSON.stringify(notKeep)}`
+  );
+}
 assert.ok(
   buildLeftoverDraft(parentDraft(), 'other', 50),
   'any destination the course lists gets a second record, including other'

@@ -25,6 +25,13 @@ import {
 } from '../../lib/pesticideApplication';
 import { newKey } from '../../lib/clientKey';
 import { describeAreaSize, planApplication, round2 } from '../../lib/mixMath';
+import {
+    keepOvernightWarning,
+    mixTankHold,
+    readTankHold,
+    TANK_HOLD_TONE_CLASS,
+} from '../../lib/tankHold';
+import type { MixTankHold, ProductTankHold } from '../../lib/tankHold';
 import { eventToDraft, fetchCourseSettings } from '../../lib/pesticideData';
 import { licenseOnRecord } from '../../lib/licenseOnRecord';
 import { sameId } from '../../lib/utils';
@@ -465,16 +472,24 @@ export default function PesticideForm({
         // it never answers this question and never grows a keep note.
         if (!initialData && leftover !== null && leftover > 0) {
             if (isKeepDestination(leftoverDestination)) {
-                onSubmit({
-                    ...draft,
-                    event: {
-                        ...draft.event,
-                        notes: appendLeftoverNote(
-                            draft.event.notes,
-                            `Leftover: ${leftover} gal kept for the next spray.`
-                        ),
+                // The note is what a person reads on the record. The answer is
+                // also handed back so the page can write the kept row, which is
+                // what lets the next load of this mix start from these gallons.
+                // Neither half can stop the record: the note is on the draft,
+                // and a failed kept write is only a status line.
+                onSubmit(
+                    {
+                        ...draft,
+                        event: {
+                            ...draft.event,
+                            notes: appendLeftoverNote(
+                                draft.event.notes,
+                                `Leftover: ${leftover} gal kept for the next spray.`
+                            ),
+                        },
                     },
-                });
+                    { destination: leftoverDestination, gallons: leftover }
+                );
                 return;
             }
             onSubmit(draft, { destination: leftoverDestination, gallons: leftover });
@@ -506,6 +521,38 @@ export default function PesticideForm({
      * second record all read the same number.
      */
     const leftover = leftoverGallons(event);
+
+    /**
+     * This form's own tank hold, worked out from the products on its lines.
+     *
+     * The library id lives in selectedProductIds, not on the line
+     * (handleProductSelect never sets product_id), so the hold is read through
+     * that map. It is never taken from calculatorPrefill: a record typed by hand
+     * has no recipe, and reading a hold from a different screen's mix would be
+     * an assertion about a mix that is not this one.
+     */
+    const formMixHold: MixTankHold = useMemo(() => {
+        const items = lines
+            .map((line) => {
+                const id = selectedProductIds[line.key];
+                if (!id) return null;
+                const product = products.find((p) => String(p.id) === String(id));
+                if (!product) return null;
+                return {
+                    productId: product.id,
+                    productName: product.name,
+                    ...readTankHold(product),
+                };
+            })
+            .filter((item): item is ProductTankHold => item !== null);
+        return mixTankHold(items);
+    }, [lines, selectedProductIds, products]);
+
+    /** Shown while the answer is a keep and there is mix left in the tank. */
+    const keepWarning =
+        !initialData && leftover !== null && leftover > 0 && isKeepDestination(leftoverDestination)
+            ? keepOvernightWarning(formMixHold, leftover)
+            : null;
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -825,6 +872,30 @@ export default function PesticideForm({
                             </div>
                         )}
                     {totalsError && <p className="text-xs font-sans text-red-700">{totalsError}</p>}
+
+                    {/* Keeping the tank for tomorrow. A warning names what the
+                        label says; an unread hold says so in neutral words.
+                        Nothing here disables the save. */}
+                    {!initialData && leftover !== null && leftover > 0 && isKeepDestination(leftoverDestination) && (
+                        <div className="pt-2 space-y-2">
+                            {keepWarning !== null && (
+                                <p className={`text-xs font-sans border p-2 leading-relaxed ${TANK_HOLD_TONE_CLASS.caution}`}>
+                                    {keepWarning}
+                                </p>
+                            )}
+                            {formMixHold.kind === 'not_checked' && (
+                                <p className={`text-xs font-sans border p-2 leading-relaxed ${TANK_HOLD_TONE_CLASS.neutral}`}>
+                                    Tank hold not checked for this mix. Not checked is not the same as safe.
+                                </p>
+                            )}
+                            {!calculatorPrefill?.mix && (
+                                <p className="text-xs font-sans text-text-secondary leading-relaxed">
+                                    No kept credit: this record has no mix recipe, so the keep is
+                                    written as a note only.
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

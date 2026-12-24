@@ -101,6 +101,19 @@ export function isKeepDestination(destination: string | null | undefined): boole
 }
 
 /**
+ * True only when the answer is explicitly the keep phrase.
+ *
+ * `isKeepDestination` above reads a blank answer as a keep too, because a blank
+ * means nothing was sprayed anywhere else. Writing a kept-mix row is a stronger
+ * claim than writing a note, so it needs the answer to actually say so: a blank
+ * destination (no list on the course, or an empty select) writes no row.
+ */
+export function isExplicitKeepDestination(destination: string | null | undefined): boolean {
+  const text = String(destination ?? '').trim();
+  return text !== '' && isKeepDestination(text);
+}
+
+/**
  * Gallons left in the tank: mixed minus sprayed, to the same two places the
  * screen shows. Null until both boxes hold a number, because half a subtraction
  * is not an answer. A negative result is left as it is: spraying more than was
