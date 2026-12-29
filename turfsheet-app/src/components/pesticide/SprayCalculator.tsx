@@ -11,7 +11,6 @@ import {
     RefreshCw,
     ClipboardList,
     Printer,
-    Save,
     Plus,
     FolderOpen,
     Ruler,
@@ -43,6 +42,7 @@ import {
     TANK_HOLD_TONE_CLASS,
 } from '../../lib/tankHold';
 import { todayInCourseTimeZone } from '../../lib/courseDate';
+import { MIX_LINE_BASES, MIX_LINE_UNITS } from '../../lib/mixEditor';
 import { useCourseTimeZone } from '../../lib/useCourseTimeZone';
 import { formatOnHand, stockCheck } from '../../lib/stockMath';
 import type { PlanResult } from '../../lib/mixMath';
@@ -103,12 +103,15 @@ const SURFACES: { key: SpraySurface; label: string }[] = [
     { key: 'collar', label: 'Collars' },
 ];
 
-const UNITS = ['lbs', 'oz', 'gal', 'qt', 'pt', 'fl oz'];
-const BASES: { key: string; label: string }[] = [
-    { key: 'per_tank', label: 'per tank' },
-    { key: 'per_acre', label: 'per acre' },
-    { key: 'per_1000sqft', label: 'per 1,000 sq ft' },
-];
+/**
+ * The unit and basis lists are the Mixes tab editor's, so a saved mix and the
+ * calculator cannot drift apart about what a line may say.
+ */
+const BASIS_LABELS: Record<string, string> = {
+    per_tank: 'per tank',
+    per_acre: 'per acre',
+    per_1000sqft: 'per 1,000 sq ft',
+};
 
 const SQFT_PER_ACRE = 43560;
 
@@ -219,9 +222,6 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
     const [areaLabel, setAreaLabel] = useState('');
     const [conditions, setConditions] = useState<CurrentConditions | null>(null);
 
-    const [showSaveModal, setShowSaveModal] = useState(false);
-    const [templateName, setTemplateName] = useState('');
-    const [templateDesc, setTemplateDesc] = useState('');
     const [showLoadDropdown, setShowLoadDropdown] = useState(false);
     const [showAcreageEditor, setShowAcreageEditor] = useState(false);
     const [showSprayerManager, setShowSprayerManager] = useState(false);
@@ -267,7 +267,13 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
     }, []);
 
     const fetchTemplates = useCallback(async () => {
-        const { data } = await supabase.from('spray_mix_templates').select('*').order('name');
+        // A retired mix never appears in Load Saved. The Mixes tab is where it
+        // is restored from.
+        const { data } = await supabase
+            .from('spray_mix_templates')
+            .select('*')
+            .is('retired_at', null)
+            .order('name');
         if (data) setTemplates(data as SprayMixTemplate[]);
     }, []);
 
@@ -597,8 +603,6 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
             keptRow,
         ]
     );
-
-    const mixEmpty = scriptedProducts.length === 0;
 
     const selectedProducts = useMemo(
         () =>
@@ -1211,16 +1215,9 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                             )}
                         </>
                     )}
-                    {mixEmpty ? null : (
-                        <button
-                            type="button"
-                            onClick={() => setShowSaveModal(true)}
-                            className="bg-panel-white border border-border-color text-text-primary px-5 py-3 shadow-sm flex items-center gap-2 font-heading font-black hover:bg-dashboard-bg transition-all text-[0.7rem] uppercase tracking-[0.15em] ml-auto"
-                        >
-                            <Save className="w-3.5 h-3.5" />
-                            Save Mix
-                        </button>
-                    )}
+                    <p className="ml-auto text-xs font-sans text-text-secondary">
+                        Saved mixes live in the Mixes tab.
+                    </p>
                 </div>
 
                 {/* Sprayer, recipe tank, water rate */}
@@ -1490,7 +1487,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                                             setMixItems(updated);
                                         }}
                                     >
-                                        {UNITS.map((unit) => (
+                                        {MIX_LINE_UNITS.map((unit) => (
                                             <option key={unit} value={unit}>
                                                 {unit}
                                             </option>
@@ -1507,9 +1504,9 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                                             setMixItems(updated);
                                         }}
                                     >
-                                        {BASES.map((basis) => (
-                                            <option key={basis.key} value={basis.key}>
-                                                {basis.label}
+                                        {MIX_LINE_BASES.map((basis) => (
+                                            <option key={basis} value={basis}>
+                                                {BASIS_LABELS[basis] ?? basis}
                                             </option>
                                         ))}
                                     </select>
@@ -1936,80 +1933,6 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                 sprayers={sprayers}
                 onSaved={fetchSprayers}
             />
-
-            {showSaveModal && (
-                <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center">
-                    <div className="bg-panel-white p-8 w-full max-w-md shadow-xl">
-                        <h3 className="text-sm font-heading font-black uppercase tracking-widest mb-6">
-                            Save Mix Template
-                        </h3>
-                        <div className="space-y-4">
-                            <div>
-                                <label className={labelClasses}>Template Name *</label>
-                                <input
-                                    value={templateName}
-                                    onChange={(e) => setTemplateName(e.target.value)}
-                                    placeholder="e.g. Greens Weekly"
-                                    className={inputClasses}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClasses}>Description</label>
-                                <input
-                                    value={templateDesc}
-                                    onChange={(e) => setTemplateDesc(e.target.value)}
-                                    placeholder="Optional notes"
-                                    className={inputClasses}
-                                />
-                            </div>
-                        </div>
-                        <div className="flex gap-4 mt-6">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setShowSaveModal(false);
-                                    setTemplateName('');
-                                    setTemplateDesc('');
-                                }}
-                                className="flex-1 px-6 py-4 border border-border-color text-text-secondary font-heading font-black text-[0.7rem] uppercase tracking-[0.2em] hover:bg-dashboard-bg transition-colors"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="button"
-                                disabled={!templateName.trim()}
-                                onClick={async () => {
-                                    const { error } = await supabase.from('spray_mix_templates').insert([
-                                        {
-                                            name: templateName.trim(),
-                                            description: templateDesc.trim() || null,
-                                            tank_size_gal: recipeTank > 0 ? recipeTank : null,
-                                            gallons_per_acre: ratePerAcre > 0 ? ratePerAcre : null,
-                                            products: scriptedProducts.map((p) => ({
-                                                productId: Number(p.productId),
-                                                amount: parseFloat(p.amount),
-                                                unit: p.unit,
-                                                basis: p.basis,
-                                            })),
-                                        },
-                                    ]);
-                                    if (error) {
-                                        window.alert(`The mix was not saved: ${error.message}`);
-                                        return;
-                                    }
-                                    await fetchTemplates();
-                                    setShowSaveModal(false);
-                                    setTemplateName('');
-                                    setTemplateDesc('');
-                                }}
-                                className="flex-1 px-6 py-4 bg-turf-green text-white font-heading font-black text-[0.7rem] uppercase tracking-[0.2em] hover:bg-turf-green-dark transition-colors shadow-sm disabled:opacity-50"
-                            >
-                                Save Template
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }
