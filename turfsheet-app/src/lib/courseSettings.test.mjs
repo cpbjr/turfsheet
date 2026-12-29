@@ -34,6 +34,8 @@ function form(overrides = {}) {
     longitude: '-114.4701',
     timezone: 'America/Boise',
     retention_years: '3',
+    hole_count: '18',
+    water_rate_gal_per_acre: '40',
     eod_nudge_time: '16:00',
     equipment_defaults: { default_sprayer: 'Toro Multi Pro 5800', default_nozzle: 'XR TeeJet' },
     ...overrides,
@@ -85,6 +87,33 @@ ok('both coordinates blank is allowed');
 assert.ok(validateCourseSettings(form({ latitude: 'abc', longitude: '-114.4' })).length > 0);
 ok('a non-numeric latitude is refused');
 
+// --- hole count and water rate --------------------------------------------
+
+assert.deepEqual(validateCourseSettings(form({ hole_count: '9' })), []);
+assert.deepEqual(validateCourseSettings(form({ hole_count: '27' })), []);
+ok('hole_count 9, 18 and 27 are accepted');
+assert.ok(has(validateCourseSettings(form({ hole_count: '10' })), 'Hole count must be 9, 18 or 27'));
+ok('hole_count 10 is refused');
+assert.ok(has(validateCourseSettings(form({ hole_count: '' })), 'Hole count'));
+ok('a blank hole_count is refused');
+assert.ok(has(validateCourseSettings(form({ hole_count: '18.5' })), 'Hole count'));
+ok('a fractional hole_count is refused');
+assert.deepEqual(validateCourseSettings(form({ water_rate_gal_per_acre: '40' })), []);
+assert.deepEqual(validateCourseSettings(form({ water_rate_gal_per_acre: '12.5' })), []);
+ok('water rate 40 and 12.5 are accepted');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: '0' })), 'Water rate'));
+ok('water rate 0 is refused');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: '-5' })), 'Water rate'));
+ok('a negative water rate is refused');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: '' })), 'Water rate'));
+ok('a blank water rate is refused');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: 'lots' })), 'Water rate'));
+ok('a non-numeric water rate is refused');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: '0.001' })), 'Water rate'));
+ok('a water rate below one cent is refused');
+assert.ok(has(validateCourseSettings(form({ water_rate_gal_per_acre: '10000' })), 'Water rate'));
+ok('a water rate above 9999.99 is refused');
+
 // --- name, time, timezone -------------------------------------------------
 
 assert.ok(validateCourseSettings(form({ course_name: '' })).length > 0);
@@ -121,6 +150,8 @@ const mapped = courseSettingsToForm(row);
 assert.equal(mapped.course_name, 'Pinecrest Hills Golf Club');
 assert.equal(mapped.latitude, '42.5832');
 assert.equal(mapped.retention_years, '3');
+assert.equal(mapped.hole_count, '18');
+assert.equal(mapped.water_rate_gal_per_acre, '40');
 assert.equal(mapped.eod_nudge_time, '16:00');
 assert.deepEqual(mapped.equipment_defaults, { default_sprayer: 'Toro' });
 ok('a database row maps into the form (time trimmed to HH:MM, numbers as text)');
@@ -128,6 +159,8 @@ ok('a database row maps into the form (time trimmed to HH:MM, numbers as text)')
 const emptyForm = courseSettingsToForm(null);
 assert.equal(emptyForm.course_name, '');
 assert.equal(emptyForm.retention_years, '3');
+assert.equal(emptyForm.hole_count, '18');
+assert.equal(emptyForm.water_rate_gal_per_acre, '40');
 assert.equal(emptyForm.timezone, 'America/Boise');
 ok('a missing row maps to the defaults');
 
@@ -135,6 +168,8 @@ const update = formToCourseSettingsUpdate(form({ latitude: '', longitude: '', re
 assert.equal(update.latitude, null);
 assert.equal(update.longitude, null);
 assert.equal(update.retention_years, 2);
+assert.equal(update.hole_count, 18);
+assert.equal(update.water_rate_gal_per_acre, 40);
 assert.equal(update.eod_nudge_time, '16:00');
 assert.equal(update.course_name, 'Pinecrest Hills Golf Club');
 ok('the form maps to an update: blank coordinates are null, numbers are numbers');
@@ -143,6 +178,16 @@ ok('the form maps to an update: blank coordinates are null, numbers are numbers'
 
 assert.match(courseSettingsErrorMessage({ code: '23514', message: 'violates check' }), /retention/i);
 ok('a check violation maps to a plain retention message');
+assert.match(
+  courseSettingsErrorMessage({ code: '23514', message: 'new row for relation "course_settings" violates check constraint "course_settings_hole_count_check"' }),
+  /Hole count must be 9, 18 or 27/i
+);
+ok('a hole_count check violation names the hole count rule');
+assert.match(
+  courseSettingsErrorMessage({ code: '23514', message: 'violates check constraint "course_settings_water_rate_check"' }),
+  /Water rate/i
+);
+ok('a water rate check violation names the water rate rule');
 assert.match(
   courseSettingsErrorMessage({ code: '23503', message: 'violates foreign key' }),
   /state/i

@@ -33,6 +33,12 @@ New `supabase/rollback/20261228010000_course_holes.down.sql`: drop the table (po
 
 Apply to the demo course with `python3 scripts/course/migrate.py supabase/migrations/20261228010000_course_holes.sql --course demo --dry-run` first, then without `--dry-run`. The runner writes the ledger row `supabase_migrations.schema_migrations(20261228010000, course_holes, ...)`. Read it back. Do not rebuild the demo stack and do not run `supabase db push`.
 
+### Unplanned second migration: course_settings check grants
+
+Applying the hole migration exposed a pre-existing demo bug: `20261224000000_inventory_stock.sql` added two CHECK constraints to `course_settings` calling `turfsheet.stock_role_list_ok(TEXT[])` and `turfsheet.leftover_destinations_ok(TEXT[])`, and revoked EXECUTE on both from PUBLIC without granting it back. CHECK constraints run as the signed-in role, so every signed-in INSERT or UPDATE on `course_settings` failed with `42501 permission denied for function stock_role_list_ok`; the Settings page could not save `hole_count`, `water_rate_gal_per_acre` or anything else. Item 1 is impossible without this grant.
+
+`supabase/migrations/20261228020000_course_settings_check_grants.sql` grants EXECUTE on both pure validation functions to `authenticated` (the role the course_settings write policy already allows for Administrator and Superintendent). Its rollback revokes them. Ledger row `20261228020000 course_settings_check_grants`.
+
 ## Item 2: Pure module `turfsheet-app/src/lib/holeSurfaces.ts`
 
 No runtime imports beyond `import type { SpraySurface }`.
@@ -89,3 +95,11 @@ New `src/components/HoleParEditor.tsx`: takes `holeCount`, the `holes` rows and 
 - Nothing written to BanBury's database. No BanBury name, street or par card in demo text or seed.
 - Never delete acreage rows on a hole-count change.
 - No Step 4 scope.
+
+## Done, verification (2026-12-28, on the demo stack)
+
+- `node --test src/lib/*.test.mjs`: `# tests 54 # pass 54 # fail 0` (53 -> 54 files; `holeSurfaces.test.mjs` has 22 plain assertions, `courseSettings.test.mjs` has 44).
+- `npx tsc -b`: exit 0. `npx eslint .`: exit 0, 5 pre-existing warnings, 0 errors. `npm run build`: exit 0 (3.76s).
+- Demo ledger: `20261228010000 course_holes` and `20261228020000 course_settings_check_grants` both written by `migrate.py --course demo` after clean dry runs. `turfsheet.holes` holds 18 rows, par NULL on all 18. Policies: SELECT authenticated, INSERT/UPDATE/DELETE authenticated with the Administrator/Superintendent role check. `anon` has no privilege (same as course_settings); `authenticated` has SELECT/INSERT/UPDATE/DELETE. `course_settings` stayed at hole_count 18, water_rate 40.00; `course_features` still 90 rows.
+- Signed-in REST checks against the demo API (GoTrue token, schema `turfsheet`): Superintendent Dale reads 18 holes and sets hole 7 par to 3 then back to NULL; par 2 returns `23514`; crew member Emmett reads 18 rows and his PATCH changes nothing. Hole count 9 -> hidden rows 10..18 stay stored; 27 -> `PATCH /rest/v1/course_settings` saves `hole_count` 27, `POST /rest/v1/holes` with rows 19..27 returns 201; back to 18 leaves rows 19..27 stored (deleted again after the check so the demo is at 18). Water rate 45.5 saves as Administrator, 0 returns `23514`. Demo row restored to 18 / 40.00 and pars NULL.
+- Could not open the app in a browser from this run: `browser_exec` is blocked in an unattended kanban turn. The running Vite server on 5179 serves this checkout; the signed-in REST checks above cover the read and write paths the Settings page and calculator call.

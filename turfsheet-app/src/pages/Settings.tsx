@@ -3,7 +3,9 @@ import { useSettings } from '../contexts/useSettings';
 import { Check, RotateCcw } from 'lucide-react';
 import {
   fetchCourseSettings,
+  fetchHoles,
   fetchStateRetentionMinimum,
+  insertHoleRows,
   saveCourseSettings,
 } from '../lib/pesticideData';
 import {
@@ -13,6 +15,9 @@ import {
   validateCourseSettings,
 } from '../lib/courseSettings';
 import type { CourseSettingsForm } from '../lib/courseSettings';
+import { HOLE_COUNT_OPTIONS, holeCountChange } from '../lib/holeSurfaces';
+import HoleParEditor from '../components/HoleParEditor';
+import type { CourseHole } from '../types';
 
 /**
  * Settings.
@@ -56,6 +61,8 @@ export default function Settings() {
   const { settings, updateSettings, resetSettings } = useSettings();
 
   const [form, setForm] = useState<CourseSettingsForm>(courseSettingsToForm(null));
+  const [holes, setHoles] = useState<CourseHole[]>([]);
+  const [savedHoleCount, setSavedHoleCount] = useState(18);
   const [stateMinRetention, setStateMinRetention] = useState<number | null>(null);
   const [loadingCourse, setLoadingCourse] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -69,10 +76,12 @@ export default function Settings() {
 
     const load = async () => {
       try {
-        const row = await fetchCourseSettings();
+        const [row, holeRows] = await Promise.all([fetchCourseSettings(), fetchHoles()]);
         if (cancelled) return;
         const next = courseSettingsToForm(row);
         setForm(next);
+        setHoles(holeRows);
+        setSavedHoleCount(Number(next.hole_count) || 18);
         const minimum = await fetchStateRetentionMinimum(next.state);
         if (!cancelled) setStateMinRetention(minimum);
       } catch (err) {
@@ -124,6 +133,29 @@ export default function Settings() {
     setSaveError(null);
     try {
       const saved = await saveCourseSettings(formToCourseSettingsUpdate(form));
+      // Growing the hole count adds the missing hole rows; shrinking only
+      // hides the extra holes. holeCountChange never asks for a delete.
+      const countChange = holeCountChange(
+        saved.hole_count ?? 18,
+        holes.map((row) => row.hole_number)
+      );
+      if (countChange.add.length > 0) {
+        try {
+          await insertHoleRows(countChange.add);
+        } catch (holeErr) {
+          setSaveError(
+            courseSettingsErrorMessage(holeErr).replace(
+              'Nothing was saved.',
+              'The course saved, but the new hole rows were not added.'
+            )
+          );
+          setSaveState('error');
+          return;
+        }
+      }
+      const nextHoles = await fetchHoles();
+      setHoles(nextHoles);
+      setSavedHoleCount(saved.hole_count ?? 18);
       setForm(courseSettingsToForm(saved));
       setSaveState('saved');
       window.setTimeout(
@@ -394,6 +426,49 @@ export default function Settings() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
+                    <label className={labelClasses} htmlFor="hole-count">
+                      Holes
+                    </label>
+                    <select
+                      id="hole-count"
+                      value={form.hole_count}
+                      onChange={(e) => setField('hole_count', e.target.value)}
+                      className={inputClasses}
+                    >
+                      {HOLE_COUNT_OPTIONS.map((count) => (
+                        <option key={count} value={count}>
+                          {count} holes
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Growing the count adds the missing holes. Shrinking it hides the extra holes
+                      and keeps their par and acreage.
+                    </p>
+                  </div>
+                  <div>
+                    <label className={labelClasses} htmlFor="water-rate">
+                      Water Rate (gal per acre)
+                    </label>
+                    <input
+                      id="water-rate"
+                      type="number"
+                      inputMode="decimal"
+                      min={0.01}
+                      max={9999.99}
+                      step={0.01}
+                      value={form.water_rate_gal_per_acre}
+                      onChange={(e) => setField('water_rate_gal_per_acre', e.target.value)}
+                      className={inputClasses}
+                    />
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Gallons of carrier the course uses per acre.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
                     <label className={labelClasses}>Default Sprayer</label>
                     <input
                       type="text"
@@ -460,6 +535,19 @@ export default function Settings() {
               </div>
             )}
           </div>
+
+          {/* Hole Par — database backed, turfsheet.holes */}
+          {!loadingCourse && !loadError && (
+            <div className="p-6 border-b border-border-color">
+              <HoleParEditor
+                holeCount={savedHoleCount}
+                holes={holes}
+                onSaved={async () => {
+                  setHoles(await fetchHoles());
+                }}
+              />
+            </div>
+          )}
 
           {/* Work Hours */}
           <div className="p-6 border-b border-border-color">

@@ -698,6 +698,15 @@ export interface HoleGroup {
   updated_at: string;
 }
 
+/**
+ * One hole, read from turfsheet.holes. Par is null until the superintendent
+ * sets it. A row above course_settings.hole_count is hidden, not deleted.
+ */
+export interface CourseHole {
+  hole_number: number;
+  par: number | null;
+}
+
 /** Hole acreage, read from turfsheet.course_features. */
 export interface CourseFeatureAcreage {
   id: string;

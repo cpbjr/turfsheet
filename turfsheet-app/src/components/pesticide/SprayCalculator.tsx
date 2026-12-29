@@ -20,6 +20,7 @@ import { supabase } from '../../lib/supabase';
 import {
     closeKeptMix,
     fetchCourseSettings,
+    fetchHoles,
     fetchInventoryOnHand,
     fetchOpenKeptMixes,
 } from '../../lib/pesticideData';
@@ -42,6 +43,7 @@ import {
     TANK_HOLD_TONE_CLASS,
 } from '../../lib/tankHold';
 import { todayInCourseTimeZone } from '../../lib/courseDate';
+import { surfacesForHoles } from '../../lib/holeSurfaces';
 import { MIX_LINE_BASES, MIX_LINE_UNITS } from '../../lib/mixEditor';
 import { useCourseTimeZone } from '../../lib/useCourseTimeZone';
 import { formatOnHand, stockCheck } from '../../lib/stockMath';
@@ -52,6 +54,7 @@ import type {
     CalculatorRecordPayload,
     ChemicalProduct,
     CourseFeatureAcreage,
+    CourseHole,
     CourseSettings,
     HoleGroup,
     InventoryOnHand,
@@ -184,6 +187,8 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
     const [holeGroups, setHoleGroups] = useState<HoleGroup[]>([]);
     const [course, setCourse] = useState<CourseSettings | null>(null);
     const [acreage, setAcreage] = useState<CourseFeatureAcreage[]>([]);
+    /** Per-hole par from turfsheet.holes. Empty until read; blank par means all five surfaces. */
+    const [holeRows, setHoleRows] = useState<CourseHole[]>([]);
     /** What the shed holds, per product, read from turfsheet.inventory_on_hand. */
     const [onHandRows, setOnHandRows] = useState<InventoryOnHand[]>([]);
     /**
@@ -299,6 +304,13 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
         if (data) setAcreage(data as CourseFeatureAcreage[]);
     }, []);
 
+    // A par read that fails leaves every screen as it is today: all five
+    // surfaces offered, no fairway cell hidden.
+    const fetchHoleRows = useCallback(async () => {
+        const rows = await fetchHoles().catch(() => [] as CourseHole[]);
+        setHoleRows(rows);
+    }, []);
+
     // Defaults fill the screen from course data. Nothing here is a constant the
     // user cannot change: every one of these is an input.
     useEffect(() => {
@@ -329,11 +341,11 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
             setOnHandRows(stockRows);
             setKeptMixes(keptRows);
 
-            await Promise.all([fetchWeather(), fetchTemplates(), fetchSprayers(), fetchHoleGroups(), fetchAcreage()]);
+            await Promise.all([fetchWeather(), fetchTemplates(), fetchSprayers(), fetchHoleGroups(), fetchAcreage(), fetchHoleRows()]);
             setLoading(false);
         };
         void load();
-    }, [fetchWeather, fetchTemplates, fetchSprayers, fetchHoleGroups, fetchAcreage]);
+    }, [fetchWeather, fetchTemplates, fetchSprayers, fetchHoleGroups, fetchAcreage, fetchHoleRows]);
 
     /**
      * A kept row changed on another screen (a save consumed it, an edit moved
@@ -359,6 +371,32 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
     // ------------------------------------------------------------------
 
     const holeCountNow = course?.hole_count && course.hole_count > 0 ? course.hole_count : 18;
+
+    /** Par per hole from turfsheet.holes. A blank or missing par is null. */
+    const parByHole = useMemo(() => {
+        const out: Record<number, number | null> = {};
+        for (const row of holeRows) out[row.hole_number] = row.par;
+        return out;
+    }, [holeRows]);
+
+    // A par 3 hole carries no fairway. With no holes selected, or when every
+    // par is blank, every surface is offered exactly as it is today.
+    const offeredSurfaces = useMemo(
+        () => surfacesForHoles(holes, parByHole),
+        [holes, parByHole]
+    );
+    const effectiveSurfaces = useMemo(
+        () => surfaces.filter((s) => (offeredSurfaces as string[]).includes(s)),
+        [surfaces, offeredSurfaces]
+    );
+    /** Selected surfaces no selected hole can carry (e.g. Fairways on par 3s). */
+    const droppedSurfaces = useMemo(
+        () =>
+            SURFACES.filter(
+                (s) => surfaces.includes(s.key) && !(offeredSurfaces as string[]).includes(s.key)
+            ),
+        [surfaces, offeredSurfaces]
+    );
 
     const activeSprayer =
         sprayers.find((s) => String(s.id) === sprayerIdInput) ?? (sprayers.length > 0 ? sprayers[0] : null);
@@ -394,12 +432,12 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                 (row) =>
                     row.hole_number != null &&
                     holes.includes(row.hole_number) &&
-                    surfaces.includes(row.feature_type) &&
+                    effectiveSurfaces.includes(row.feature_type) &&
                     row.area_sq_ft != null
             )
             .reduce((sum, row) => sum + (row.area_sq_ft ?? 0), 0);
         return sqft / SQFT_PER_ACRE;
-    }, [acreage, holes, surfaces]);
+    }, [acreage, holes, effectiveSurfaces]);
 
     // A hole selection with acreage fills the linked row. Typing an override
     // stops that, and the holes stay on the record either way.
@@ -474,7 +512,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
         const name = window.prompt('Name this hole group');
         if (!name || !name.trim()) return;
         const { error } = await supabase.from('hole_groups').insert([
-            { name: name.trim(), holes, surfaces },
+            { name: name.trim(), holes, surfaces: effectiveSurfaces },
         ]);
         if (error) {
             window.alert(`The group was not saved: ${error.message}`);
@@ -917,7 +955,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
 
         onRecordApplication({
             event: {
-                area_applied: areaLabel.trim() || areaLabelFor(holes, surfaces),
+                area_applied: areaLabel.trim() || areaLabelFor(holes, effectiveSurfaces),
                 area_size: [
                     `${acresText} acres`,
                     `${round2(plan.gallonsMixed)} gal mixed`,
@@ -931,7 +969,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                 humidity: conditions?.humidity?.toString() || '',
                 weather_conditions: conditions?.description || '',
                 holes,
-                surfaces,
+                surfaces: effectiveSurfaces,
                 acres: String(acresText),
                 gallons_mixed: String(round2(plan.gallonsMixed)),
                 gallons_sprayed: String(round2(plan.gallonsSprayed)),
@@ -1356,7 +1394,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                        {SURFACES.map((surface) => {
+                        {SURFACES.filter((surface) => (offeredSurfaces as string[]).includes(surface.key)).map((surface) => {
                             const on = surfaces.includes(surface.key);
                             return (
                                 <button
@@ -1374,6 +1412,16 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                             );
                         })}
                     </div>
+
+                    {droppedSurfaces.length > 0 && (
+                        <p className="text-xs font-sans text-amber-700">
+                            {droppedSurfaces.map((surface) => surface.label).join(', ')}{' '}
+                            {droppedSurfaces.length === 1 ? 'is' : 'are'} not offered because every
+                            selected hole is a par 3. A real par 3 can carry a fairway: clear that
+                            hole&apos;s par in Settings, or pick another surface. The plan still
+                            works without it.
+                        </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary font-sans">
                         <span>
@@ -1924,6 +1972,7 @@ export default function SprayCalculator({ onRecordApplication, keptRefreshKey }:
                 onClose={() => setShowAcreageEditor(false)}
                 holeCount={holeCountNow}
                 acreage={acreage}
+                parByHole={parByHole}
                 onSaved={fetchAcreage}
             />
 
