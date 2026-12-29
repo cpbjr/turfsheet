@@ -1,9 +1,9 @@
--- Demo calculator data: sprayers, invented hole acreage, and four saved groups.
+-- Demo calculator data: sprayers and invented hole acreage.
 --
 -- Everything in this file is INVENTED for the demonstration. The acreage is not
--- surveyed and must never be read as a measurement of any real course. The
--- hole sets in the groups are invented too: a group is just a saved set of
--- holes, so nothing here is a fixed split of the course.
+-- surveyed and must never be read as a measurement of any real course. No hole
+-- groups are seeded: a group is a saved set of holes the user builds in the
+-- calculator.
 --
 -- Runs after 07. Depends on the 20261223000000 migration for the sprayers and
 -- hole_groups tables, the course_features constraint that allows an area-only
@@ -57,18 +57,11 @@ FROM generate_series(1, 18) AS h(hole)
 CROSS JOIN (VALUES ('fairway'), ('approach'), ('tee'), ('green'), ('collar')) AS f(feature_type);
 
 -- ---------------------------------------------------------------------------
--- 3. Four saved hole groups, invented
+-- 3. Hole groups: none
 -- ---------------------------------------------------------------------------
 --
--- fairway only, and the hole sets are made up for the demo. The calculator
--- fills the selection from a group and the user can still add or remove single
--- holes for that day.
-
-INSERT INTO turfsheet.hole_groups (name, holes, surfaces) VALUES
-    ('Front A', '{1,2,3,4,5}',   '{fairway}'),
-    ('Front B', '{6,7,8,9}',     '{fairway}'),
-    ('Back A',  '{10,11,12,13,14}', '{fairway}'),
-    ('Back B',  '{15,16,17,18}', '{fairway}');
+-- The demo seeds no hole groups. A group is a saved set of holes the user
+-- builds in the calculator, so the course starts with an empty list.
 
 SELECT 'sprayers' AS what, count(*)::text AS n FROM turfsheet.sprayers
 UNION ALL
