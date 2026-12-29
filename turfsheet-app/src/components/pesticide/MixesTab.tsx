@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Copy, Edit2, Plus, RotateCcw } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { supabase } from '../../lib/supabase';
-import { fetchInventoryOnHand } from '../../lib/pesticideData';
 import { parseRecipeProduct, perTankAmount } from '../../lib/mixMath';
-import { formatOnHand } from '../../lib/stockMath';
-import { oneTankStockCheck } from '../../lib/mixStock';
-import type { MixStockResult, MixStockStatus } from '../../lib/mixStock';
 import {
     MIX_LINE_BASES,
     MIX_LINE_UNITS,
@@ -16,7 +12,7 @@ import {
     mixEditorErrors,
 } from '../../lib/mixEditor';
 import type { MixDraft, MixDraftLine } from '../../lib/mixEditor';
-import type { ChemicalProduct, CourseSettings, InventoryOnHand, SprayMixTemplate } from '../../types';
+import type { ChemicalProduct, CourseSettings, SprayMixTemplate } from '../../types';
 
 interface MixesTabProps {
     products: ChemicalProduct[];
@@ -42,13 +38,6 @@ const BASIS_LABELS: Record<string, string> = {
     per_1000sqft: 'Per 1,000 sq ft',
 };
 
-const STOCK_BADGE: Record<MixStockStatus, { label: string; className: string }> = {
-    enough: { label: 'Enough for one tank', className: 'bg-green-100 text-green-800 border-green-300' },
-    short: { label: 'Short for one tank', className: 'bg-red-100 text-red-800 border-red-300' },
-    not_counted: { label: 'Not counted', className: 'bg-amber-100 text-amber-800 border-amber-300' },
-    empty: { label: 'No products', className: 'bg-dashboard-bg text-text-secondary border-border-color' },
-};
-
 const EDITOR_TITLE: Record<EditorMode, string> = {
     new: 'New Mix',
     edit: 'Edit Mix',
@@ -66,35 +55,6 @@ function productName(products: ChemicalProduct[], id: number | null): string {
     return products.find((product) => product.id === id)?.name ?? `Product ${id}`;
 }
 
-function productUnit(products: ChemicalProduct[], id: number | null): string {
-    if (id === null) return 'lbs';
-    return products.find((product) => product.id === id)?.stock_unit ?? 'lbs';
-}
-
-/**
- * One tank of this mix: the badge, and the one sentence that says why it is not
- * green. A shortage is named with its gap, because a badge alone does not say
- * whether the shed is one bag or one pallet short.
- */
-function stockDetail(stock: MixStockResult, products: ChemicalProduct[]): string | null {
-    if (stock.status === 'short') {
-        return stock.rows
-            .filter((row) => !row.notCounted && row.shortBy > 0)
-            .map(
-                (row) =>
-                    `Short by ${amountText(row.shortBy)} ${productUnit(products, row.productId)} ${productName(products, row.productId)}.`
-            )
-            .join(' ');
-    }
-    if (stock.status === 'not_counted') {
-        const names = stock.rows
-            .filter((row) => row.notCounted)
-            .map((row) => productName(products, row.productId));
-        return `Not counted: ${names.join(', ')}. A line is not counted when the shed has no count or its unit cannot be compared.`;
-    }
-    return null;
-}
-
 /** The tank and water rate summary: `300 gal tank · 40 gal/acre`, or `Dry mix`. */
 function mixSummary(mix: SprayMixTemplate): string {
     const tank = Number(mix.tank_size_gal) || 0;
@@ -105,71 +65,41 @@ function mixSummary(mix: SprayMixTemplate): string {
     return parts.join(' · ');
 }
 
-/** One product line as the card shows it. */
+/** One product line as the card shows it: the product and its recipe amount. */
 interface LineView {
     key: string;
     name: string;
     amount: string;
-    onHand: string;
-    status: 'OK' | 'Short' | 'Not counted';
-    statusClass: string;
 }
 
-function lineViews(
-    mix: SprayMixTemplate,
-    stock: MixStockResult,
-    products: ChemicalProduct[]
-): LineView[] {
+function lineViews(mix: SprayMixTemplate, products: ChemicalProduct[]): LineView[] {
     const entries: unknown[] = Array.isArray(mix.products) ? mix.products : [];
     const tank = Number(mix.tank_size_gal) || 0;
     const rate = Number(mix.gallons_per_acre) || 0;
 
     return entries.map((entry, index) => {
-        const row = stock.rows[index];
-        const id = row?.productId ?? null;
         const parsed = parseRecipeProduct(entry);
+        const id = parsed.ok ? parsed.productId : null;
 
-        let amount = 'Not counted';
+        let amount = 'Amount not read';
         if (parsed.ok) {
             try {
                 amount = `${amountText(perTankAmount(parsed, tank, rate))} ${parsed.unit}`;
             } catch {
-                amount = 'Not counted';
+                amount = 'Amount not read';
             }
         }
 
-        const status: LineView['status'] = row?.notCounted
-            ? 'Not counted'
-            : (row?.shortBy ?? 0) > 0
-              ? 'Short'
-              : 'OK';
-        const statusClass =
-            status === 'Short'
-                ? 'text-red-700'
-                : status === 'Not counted'
-                  ? 'text-amber-700'
-                  : 'text-green-700';
-
-        const product = id === null ? undefined : products.find((p) => p.id === id);
         return {
             key: `${mix.id}-${index}`,
             name: productName(products, id),
             amount,
-            onHand: formatOnHand(
-                row?.onHand ?? 0,
-                product?.package_size ?? null,
-                product?.package_name ?? null,
-                product?.stock_unit ?? 'lbs'
-            ),
-            status,
-            statusClass,
         };
     });
 }
 
 export default function MixesTab({ products, courseSettings }: MixesTabProps) {
     const [templates, setTemplates] = useState<SprayMixTemplate[]>([]);
-    const [onHand, setOnHand] = useState<InventoryOnHand[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [showRetired, setShowRetired] = useState(false);
@@ -183,13 +113,12 @@ export default function MixesTab({ products, courseSettings }: MixesTabProps) {
         setLoading(true);
         setError(null);
         try {
-            const [templatesResult, rows] = await Promise.all([
-                supabase.from('spray_mix_templates').select('*').order('name'),
-                fetchInventoryOnHand().catch(() => [] as InventoryOnHand[]),
-            ]);
+            const templatesResult = await supabase
+                .from('spray_mix_templates')
+                .select('*')
+                .order('name');
             if (templatesResult.error) throw new Error(templatesResult.error.message);
             setTemplates((templatesResult.data ?? []) as SprayMixTemplate[]);
-            setOnHand(rows);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'The saved mixes could not be read.');
         } finally {
@@ -205,24 +134,6 @@ export default function MixesTab({ products, courseSettings }: MixesTabProps) {
     const visible = showRetired
         ? templates
         : templates.filter((mix) => mix.retired_at === null || mix.retired_at === undefined);
-
-    const stockById = useMemo(() => {
-        const map = new Map<number, MixStockResult>();
-        for (const mix of templates) {
-            map.set(
-                mix.id,
-                oneTankStockCheck(
-                    {
-                        tankGallons: mix.tank_size_gal ?? null,
-                        gallonsPerAcre: mix.gallons_per_acre ?? null,
-                        products: mix.products,
-                    },
-                    onHand
-                )
-            );
-        }
-        return map;
-    }, [templates, onHand]);
 
     const openNew = () => {
         setSaveError(null);
@@ -367,18 +278,6 @@ export default function MixesTab({ products, courseSettings }: MixesTabProps) {
                 ) : (
                     <div className="grid gap-4 lg:grid-cols-2">
                         {visible.map((mix) => {
-                            const stock =
-                                stockById.get(mix.id) ??
-                                oneTankStockCheck(
-                                    {
-                                        tankGallons: mix.tank_size_gal ?? null,
-                                        gallonsPerAcre: mix.gallons_per_acre ?? null,
-                                        products: mix.products,
-                                    },
-                                    onHand
-                                );
-                            const badge = STOCK_BADGE[stock.status];
-                            const detail = stockDetail(stock, products);
                             const isRetired = mix.retired_at !== null && mix.retired_at !== undefined;
 
                             return (
@@ -393,11 +292,6 @@ export default function MixesTab({ products, courseSettings }: MixesTabProps) {
                                                     Retired
                                                 </span>
                                             )}
-                                            <span
-                                                className={`ml-auto border px-2 py-0.5 text-[0.6rem] font-heading font-black uppercase tracking-widest ${badge.className}`}
-                                            >
-                                                {badge.label}
-                                            </span>
                                         </div>
                                         <p className="mt-1 text-xs font-sans text-text-secondary">
                                             {mixSummary(mix)}
@@ -407,32 +301,19 @@ export default function MixesTab({ products, courseSettings }: MixesTabProps) {
                                                 {mix.description}
                                             </p>
                                         )}
-                                        {detail && (
-                                            <p className="mt-2 text-xs font-sans text-text-secondary">
-                                                {detail}
-                                            </p>
-                                        )}
                                     </div>
 
                                     <ul className="divide-y divide-border-color">
-                                        {lineViews(mix, stock, products).map((line) => (
+                                        {lineViews(mix, products).map((line) => (
                                             <li
                                                 key={line.key}
-                                                className="grid grid-cols-[1fr_auto] gap-1 px-4 py-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-center"
+                                                className="grid grid-cols-[1fr_auto] gap-1 px-4 py-2 sm:items-center"
                                             >
                                                 <span className="text-sm font-sans text-text-primary">
                                                     {line.name}
                                                 </span>
                                                 <span className="text-xs font-sans text-text-secondary sm:px-2">
                                                     {line.amount}
-                                                </span>
-                                                <span className="text-xs font-sans text-text-secondary sm:px-2">
-                                                    {line.onHand}
-                                                </span>
-                                                <span
-                                                    className={`text-[0.6rem] font-heading font-black uppercase tracking-widest sm:px-2 ${line.statusClass}`}
-                                                >
-                                                    {line.status}
                                                 </span>
                                             </li>
                                         ))}
