@@ -667,6 +667,8 @@ export interface SprayMixTemplate {
   /** Kept for the old rows; the calculator reads gallons_per_acre. */
   carrier_rate?: number | null;
   products: SprayMixProductRow[];
+  /** When the mix was retired. Null or absent means active. */
+  retired_at?: string | null;
   created_at: string;
   updated_at: string;
 }

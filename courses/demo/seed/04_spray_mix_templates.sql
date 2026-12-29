@@ -24,7 +24,7 @@ VALUES
      jsonb_build_array(
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Multi-K GG'), 'amount', 100, 'unit', 'lbs', 'basis', 'per_tank'),
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Extreme Green 20'), 'amount', 75, 'unit', 'lbs', 'basis', 'per_tank'),
-        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 32, 'unit', 'oz', 'basis', 'per_tank')
+        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 32, 'unit', 'fl oz', 'basis', 'per_tank')
      ));
 
 INSERT INTO turfsheet.spray_mix_templates
@@ -37,7 +37,7 @@ VALUES
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'DuraPhite 12'), 'amount', 7.5, 'unit', 'gal', 'basis', 'per_tank'),
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Multi-K GG'), 'amount', 75, 'unit', 'lbs', 'basis', 'per_tank'),
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rapture'), 'amount', 20, 'unit', 'lbs', 'basis', 'per_tank'),
-        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 32, 'unit', 'oz', 'basis', 'per_tank'),
+        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 32, 'unit', 'fl oz', 'basis', 'per_tank'),
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = '46-0-0 Prilled Nitrogen'), 'amount', 25, 'unit', 'lbs', 'basis', 'per_tank')
      ));
 
@@ -50,8 +50,8 @@ VALUES
      jsonb_build_array(
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Multi-K GG'), 'amount', 75, 'unit', 'lbs', 'basis', 'per_tank'),
         jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Extreme Green 20'), 'amount', 50, 'unit', 'lbs', 'basis', 'per_tank'),
-        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 24, 'unit', 'oz', 'basis', 'per_tank'),
-        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Quali-Pro Tebuconazole 3.6F'), 'amount', 175, 'unit', 'oz', 'basis', 'per_tank')
+        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Rely III'), 'amount', 24, 'unit', 'fl oz', 'basis', 'per_tank'),
+        jsonb_build_object('productId', (SELECT id FROM turfsheet.chemical_products WHERE name = 'Quali-Pro Tebuconazole 3.6F'), 'amount', 175, 'unit', 'fl oz', 'basis', 'per_tank')
      ));
 
 SELECT id, name, tank_size_gal, gallons_per_acre, jsonb_array_length(products) AS products
