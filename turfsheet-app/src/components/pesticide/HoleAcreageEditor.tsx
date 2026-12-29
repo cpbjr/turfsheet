@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { surfacesForHole } from '../../lib/holeSurfaces';
 import type { CourseFeatureAcreage, SpraySurface } from '../../types';
 
 interface HoleAcreageEditorProps {
@@ -10,6 +11,8 @@ interface HoleAcreageEditorProps {
     holeCount: number;
     /** The course_features rows that carry acreage today. */
     acreage: CourseFeatureAcreage[];
+    /** Par per hole from turfsheet.holes. Empty leaves every cell as it is. */
+    parByHole?: Record<number, number | null>;
     /** Re-read the acreage after a save. */
     onSaved: () => Promise<void> | void;
 }
@@ -38,6 +41,7 @@ export default function HoleAcreageEditor({
     onClose,
     holeCount,
     acreage,
+    parByHole = {},
     onSaved,
 }: HoleAcreageEditorProps) {
     const [values, setValues] = useState<Record<string, string>>({});
@@ -72,7 +76,11 @@ export default function HoleAcreageEditor({
         setError(null);
         try {
             for (const hole of holes) {
+                const allowed = surfacesForHole(parByHole[hole]);
                 for (const surface of SURFACES) {
+                    // A par 3 has no fairway cell. Leave whatever row is stored
+                    // alone: a real par 3 can carry a fairway.
+                    if (!allowed.includes(surface.key)) continue;
                     const key = cellKey(hole, surface.key);
                     const typed = (values[key] ?? '').trim();
                     const existing = existingRows[key];
@@ -147,7 +155,9 @@ export default function HoleAcreageEditor({
                         </h3>
                         <p className="text-xs text-text-secondary font-sans mt-1">
                             Acres per hole and surface. A blank cell is blank, not zero. A hole with no
-                            acreage still plans: type the gallons or tanks instead.
+                            acreage still plans: type the gallons or tanks instead. A par 3 hole
+                            leaves out its fairway cell; a real par 3 with a fairway keeps the
+                            acreage it already has.
                         </p>
                     </div>
                     <button
@@ -178,12 +188,26 @@ export default function HoleAcreageEditor({
                             </tr>
                         </thead>
                         <tbody>
-                            {holes.map((hole) => (
+                            {holes.map((hole) => {
+                                const allowed = surfacesForHole(parByHole[hole]);
+                                return (
                                 <tr key={hole} className="border-t border-border-color">
                                     <td className="sticky left-0 bg-panel-white px-2 py-1 text-xs font-heading font-black">
                                         {hole}
                                     </td>
                                     {SURFACES.map((surface) => {
+                                        if (!allowed.includes(surface.key)) {
+                                            return (
+                                                <td key={surface.key} className="px-2 py-1">
+                                                    <span
+                                                        className="inline-block w-20 text-xs font-sans text-text-secondary/60"
+                                                        title={`Par 3: no ${surface.label.toLowerCase()}`}
+                                                    >
+                                                        no {surface.label.toLowerCase()}
+                                                    </span>
+                                                </td>
+                                            );
+                                        }
                                         const key = cellKey(hole, surface.key);
                                         return (
                                             <td key={surface.key} className="px-2 py-1">
@@ -206,7 +230,8 @@ export default function HoleAcreageEditor({
                                         );
                                     })}
                                 </tr>
-                            ))}
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>

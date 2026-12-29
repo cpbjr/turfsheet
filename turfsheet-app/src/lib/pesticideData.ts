@@ -5,6 +5,7 @@ import { toEventRow, toProductRow } from './pesticideApplication';
 import type { CourseSettingsUpdate } from './courseSettings';
 import type { PesticideAuditRow } from './auditDiff';
 import type {
+  CourseHole,
   CourseSettings,
   InventoryOnHand,
   KeptMix,
@@ -70,6 +71,40 @@ export async function saveCourseSettings(
     .single();
   if (error) throw error;
   return data as CourseSettings;
+}
+
+/**
+ * The per-hole par rows from turfsheet.holes, ordered by hole number. Rows
+ * above course_settings.hole_count may be present: they are hidden on screen,
+ * never deleted, so a hole-count typo loses no par or acreage.
+ */
+export async function fetchHoles(): Promise<CourseHole[]> {
+  const { data, error } = await supabase
+    .from('holes')
+    .select('hole_number, par')
+    .order('hole_number', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as CourseHole[];
+}
+
+/** Add the missing hole rows a grown hole_count asks for, par null. */
+export async function insertHoleRows(holeNumbers: number[]): Promise<void> {
+  if (holeNumbers.length === 0) return;
+  const { error } = await supabase
+    .from('holes')
+    .insert(holeNumbers.map((hole_number) => ({ hole_number, par: null })));
+  if (error) throw error;
+}
+
+/** Save the par for each hole, a blank cell as null. */
+export async function saveHolePars(
+  rows: { hole_number: number; par: number | null }[]
+): Promise<void> {
+  if (rows.length === 0) return;
+  const { error } = await supabase
+    .from('holes')
+    .upsert(rows, { onConflict: 'hole_number' });
+  if (error) throw error;
 }
 
 /** Nested select: one event row + ordered product lines. */

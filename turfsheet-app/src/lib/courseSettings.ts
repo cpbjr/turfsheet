@@ -8,12 +8,16 @@
  * turns them back into the column types on the way out.
  */
 
+import { HOLE_COUNT_OPTIONS } from './holeSurfaces.ts';
+
 /** The lowest retention the schema accepts, from the check constraint. */
 export const MIN_RETENTION_YEARS = 2;
 
 const DEFAULT_TIMEZONE = 'America/Boise';
 const DEFAULT_NUDGE_TIME = '16:00';
 const DEFAULT_RETENTION = 3;
+const DEFAULT_HOLE_COUNT = 18;
+const DEFAULT_WATER_RATE = 40;
 
 /**
  * The inventory permission defaults, matching the column defaults in migration
@@ -55,6 +59,8 @@ export interface CourseSettingsForm {
   longitude: string;
   timezone: string;
   retention_years: string;
+  hole_count: string;
+  water_rate_gal_per_acre: string;
   eod_nudge_time: string;
   equipment_defaults: Record<string, string>;
 }
@@ -71,6 +77,8 @@ export interface CourseSettingsRowLike {
   longitude?: number | string | null;
   timezone?: string | null;
   retention_years?: number | null;
+  hole_count?: number | null;
+  water_rate_gal_per_acre?: number | string | null;
   eod_nudge_time?: string | null;
   equipment_defaults?: Record<string, string> | null;
   /** Staff roles that may receive product. Absent falls back to the defaults. */
@@ -124,6 +132,8 @@ export interface CourseSettingsUpdate {
   longitude: number | null;
   timezone: string;
   retention_years: number;
+  hole_count: number;
+  water_rate_gal_per_acre: number;
   eod_nudge_time: string;
   equipment_defaults: Record<string, string>;
 }
@@ -183,6 +193,24 @@ export function validateCourseSettings(
     }
   }
 
+  const holeCountRaw = trimmed(form.hole_count);
+  if (!/^\d+$/.test(holeCountRaw) || !(HOLE_COUNT_OPTIONS as readonly number[]).includes(Number(holeCountRaw))) {
+    messages.push('Hole count must be 9, 18 or 27.');
+  }
+
+  // numeric(6,2): greater than 0, two decimal places at most, top 9999.99.
+  const waterRateRaw = trimmed(form.water_rate_gal_per_acre);
+  const waterRate = Number(waterRateRaw);
+  if (
+    waterRateRaw === '' ||
+    !Number.isFinite(waterRate) ||
+    waterRate < 0.01 ||
+    waterRate > 9999.99 ||
+    Math.abs(waterRate * 100 - Math.round(waterRate * 100)) > 1e-9
+  ) {
+    messages.push('Water rate must be a number from 0.01 to 9999.99 gallons per acre.');
+  }
+
   if (!TIME_PATTERN.test(trimmed(form.eod_nudge_time))) {
     messages.push('The end-of-day nudge time must be a time in HH:MM form.');
   }
@@ -221,6 +249,8 @@ export function courseSettingsToForm(row: CourseSettingsRowLike | null | undefin
       longitude: '',
       timezone: DEFAULT_TIMEZONE,
       retention_years: String(DEFAULT_RETENTION),
+      hole_count: String(DEFAULT_HOLE_COUNT),
+      water_rate_gal_per_acre: String(DEFAULT_WATER_RATE),
       eod_nudge_time: DEFAULT_NUDGE_TIME,
       equipment_defaults: {},
     };
@@ -240,6 +270,14 @@ export function courseSettingsToForm(row: CourseSettingsRowLike | null | undefin
       row.retention_years === null || row.retention_years === undefined
         ? String(DEFAULT_RETENTION)
         : String(row.retention_years),
+    hole_count:
+      row.hole_count === null || row.hole_count === undefined
+        ? String(DEFAULT_HOLE_COUNT)
+        : String(row.hole_count),
+    water_rate_gal_per_acre:
+      row.water_rate_gal_per_acre === null || row.water_rate_gal_per_acre === undefined
+        ? String(DEFAULT_WATER_RATE)
+        : String(row.water_rate_gal_per_acre),
     eod_nudge_time: timeToInput(row.eod_nudge_time),
     equipment_defaults: row.equipment_defaults ?? {},
   };
@@ -270,6 +308,8 @@ export function formToCourseSettingsUpdate(form: CourseSettingsForm): CourseSett
     longitude: coordinateOrNull(form.longitude),
     timezone: trimmed(form.timezone),
     retention_years: Number(trimmed(form.retention_years)),
+    hole_count: Number(trimmed(form.hole_count)),
+    water_rate_gal_per_acre: Number(trimmed(form.water_rate_gal_per_acre)),
     eod_nudge_time: trimmed(form.eod_nudge_time),
     equipment_defaults: form.equipment_defaults ?? {},
   };
@@ -288,6 +328,12 @@ export function courseSettingsErrorMessage(error: unknown): string {
   const message = typeof e.message === 'string' ? e.message.trim() : '';
 
   if (e.code === '23514') {
+    if (/hole_count/i.test(message)) {
+      return 'Hole count must be 9, 18 or 27. Nothing was saved.';
+    }
+    if (/water_rate/i.test(message)) {
+      return 'Water rate must be a number from 0.01 to 9999.99 gallons per acre. Nothing was saved.';
+    }
     return 'Retention is below the minimum this course must keep records. Nothing was saved.';
   }
   if (e.code === '23503') {
