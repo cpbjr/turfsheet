@@ -70,10 +70,10 @@ type TabId = 'applications' | 'products' | 'calculator' | 'mixes' | 'inventory';
 
 const TABS: { id: TabId; label: string; icon: typeof ClipboardList }[] = [
     { id: 'applications', label: 'Application Log', icon: ClipboardList },
-    { id: 'products', label: 'Product Library', icon: Package },
+    { id: 'inventory', label: 'Inventory', icon: Warehouse },
     { id: 'calculator', label: 'Spray Calculator', icon: Calculator },
     { id: 'mixes', label: 'Mixes', icon: FlaskConical },
-    { id: 'inventory', label: 'Inventory', icon: Warehouse },
+    { id: 'products', label: 'Product Library', icon: Package },
 ];
 
 export default function PesticidePage() {
